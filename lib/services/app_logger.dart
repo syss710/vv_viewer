@@ -36,4 +36,5 @@ class LogTags {
   static const String vvParser = 'VvParser';
   static const String connection = 'Connection';
   static const String platformChannel = 'PlatformChannel';
+  static const String pve = 'Pve';
 }

@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import '../models/vv_connection.dart';
 import '../parsers/vv_parser.dart';
 import '../providers.dart';
+import 'pve_spice_screen.dart';
 import 'viewer_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -160,16 +161,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              '点击下方按钮打开 .vv 文件',
+              '.vv 票据仅 40 秒有效：长时间后打开请用「从 PVE 直连」',
               style: TextStyle(color: Colors.grey[600]),
             ),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _pickFile,
-        icon: const Icon(Icons.file_open),
-        label: const Text('打开 .vv 文件'),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          FloatingActionButton.extended(
+            heroTag: 'pve',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const PveSpiceScreen()),
+              );
+            },
+            icon: const Icon(Icons.cloud_sync),
+            label: const Text('从 PVE 直连'),
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton.extended(
+            heroTag: 'vv',
+            onPressed: _pickFile,
+            icon: const Icon(Icons.file_open),
+            label: const Text('打开 .vv 文件'),
+          ),
+        ],
       ),
     );
   }
