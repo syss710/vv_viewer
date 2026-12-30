@@ -193,7 +193,8 @@ class PveSpiceService {
   /// 现取一份全新的 .vv 内容
   ///
   /// [proxyHost] 是 spiceproxy 地址，写进 .vv 的 `proxy=` 字段。
-  /// PVE 在未指定时会取节点 hostname（手机通常解析不到），所以必须显式传。
+  /// 留空时 PVE 会用节点 hostname（如 pve.example.com，手机常解析到不可达的地址），
+  /// 因此这里按官方 spice-example-sh 的做法退回到 [host]（即用户填的 PVE 地址）。
   static Future<String> fetchFreshVv({
     required String host,
     int port = 8006,
@@ -206,6 +207,8 @@ class PveSpiceService {
   }) async {
     final apiBase = _apiBase(host, port, useTls);
     final client = _newClient();
+    // 未指定时用 API 地址当代理地址，避免 PVE 填节点 hostname 导致客户端连不上
+    final effectiveProxy = (proxyHost == null || proxyHost.isEmpty) ? host : proxyHost;
 
     try {
       final auth = await login(
@@ -224,11 +227,9 @@ class PveSpiceService {
             headers: _authHeaders(
               csrfToken: auth.csrfToken,
               authTicket: auth.ticket,
-              isForm: proxyHost != null,
+              isForm: true,
             ),
-            body: proxyHost == null
-                ? null
-                : 'proxy=${Uri.encodeComponent(proxyHost)}',
+            body: 'proxy=${Uri.encodeComponent(effectiveProxy)}',
           )
           .timeout(const Duration(seconds: 15));
 
@@ -250,7 +251,7 @@ class PveSpiceService {
       final data = extractVvFromResponse(rawBody);
       AppLogger.info(
         LogTags.pve,
-        'fetched fresh vv: node=$node vmid=$vmid proxy=$proxyHost len=${data.length}',
+        'fetched fresh vv: node=$node vmid=$vmid proxy=$effectiveProxy len=${data.length}',
       );
       return data;
     } on TimeoutException {

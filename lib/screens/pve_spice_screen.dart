@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../models/vv_connection.dart';
 import '../parsers/vv_parser.dart';
+import '../providers.dart';
 import '../services/app_logger.dart';
 import '../services/pve_spice_service.dart';
 import 'embedded_spice_screen.dart';
@@ -11,17 +13,17 @@ import 'embedded_spice_screen.dart';
 /// 背景：`.vv` 里的 spiceproxy 票据只有 40 秒寿命，
 /// "导出文件 → 传到手机 → 打开"必然过期，代理会返回 401 invalid ticket。
 /// 这里改成由应用自己登录 PVE、现取现用，彻底绕开时间窗口。
-class PveSpiceScreen extends StatefulWidget {
+class PveSpiceScreen extends ConsumerStatefulWidget {
   /// 从 .vv 文件进来时用于预填 VM ID / 节点 / 代理地址
   final VVConnection? connection;
 
   const PveSpiceScreen({super.key, this.connection});
 
   @override
-  State<PveSpiceScreen> createState() => _PveSpiceScreenState();
+  ConsumerState<PveSpiceScreen> createState() => _PveSpiceScreenState();
 }
 
-class _PveSpiceScreenState extends State<PveSpiceScreen> {
+class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
   final _formKey = GlobalKey<FormState>();
   final _hostController = TextEditingController();
   final _portController = TextEditingController(text: '8006');
@@ -111,6 +113,13 @@ class _PveSpiceScreenState extends State<PveSpiceScreen> {
 
       final filePath = await PveSpiceService.saveToCache(vvContent, vmid);
       final connection = VVParser.parse(vvContent);
+
+      // 记进连接历史（同一 VM 按「节点 + VMID」归并，不会重复）
+      try {
+        await ref.read(storageServiceProvider).saveConnection(connection);
+      } catch (e) {
+        AppLogger.warn(LogTags.pve, 'failed to save history: $e');
+      }
 
       if (!mounted) return;
       await Navigator.push(
@@ -260,9 +269,9 @@ class _PveSpiceScreenState extends State<PveSpiceScreen> {
                 controller: _proxyController,
                 decoration: const InputDecoration(
                   labelText: 'SPICE 代理地址（可留空）',
-                  hintText: '留空则由 PVE 按节点 hostname 填充',
+                  hintText: '留空则使用上面的 PVE 地址',
                   prefixIcon: Icon(Icons.router),
-                  helperText: '填 PVE 节点的局域网 IP 最稳妥，代理端口固定 3128',
+                  helperText: '默认用 PVE 地址（端口固定 3128）；填域名可能被解析到不可达地址',
                 ),
               ),
               if (_errorMessage != null) ...[
