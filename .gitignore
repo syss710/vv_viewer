@@ -25,3 +25,10 @@ android/pubkeyGenerator/build/
 # Misc
 *.hprof
 *.log
+
+# 构建产物 / 本地工具状态（含绝对路径，不入库）
+android/build/
+android/remoteClientLib/jni/libs/deps/FreeRDP/client/Android/Studio/freeRDPCore/build/
+macos/Flutter/ephemeral/
+.omc/state/
+.claude/settings.local.json
