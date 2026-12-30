@@ -5,11 +5,27 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:vv_viewer/screens/home_screen.dart';
 import 'package:vv_viewer/services/storage_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vv_viewer/models/vv_connection.dart';
 import 'package:vv_viewer/providers.dart';
 
 class MockStorageService extends StorageService {
+  final List<VVConnection> connections;
+
+  MockStorageService({List<VVConnection>? connections})
+      : connections = connections ?? [];
+
   @override
   Future<void> saveConnection(dynamic connection) async {}
+
+  @override
+  Future<List<VVConnection>> loadConnections() async => List.of(connections);
+
+  @override
+  Future<void> deleteConnection(dynamic connection) async {}
+
+  @override
+  Future<void> replaceConnection(dynamic original, dynamic updated) async {}
 }
 
 class MockFilePicker {
@@ -29,6 +45,11 @@ class MockFilePicker {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // 首页会读 SharedPreferences，测试里给个空的初始值，避免一直转圈
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
 
   group('HomeScreen', () {
     testWidgets('should display app title and icon', (tester) async {
@@ -53,7 +74,7 @@ void main() {
         ),
       );
 
-      expect(find.text('点击下方按钮打开 .vv 文件'), findsOneWidget);
+      expect(find.text('.vv 票据仅 40 秒有效，长时间后请用「从 PVE 直连」'), findsOneWidget);
     });
 
     testWidgets('should have floating action button to open file', (tester) async {
@@ -65,7 +86,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNWidgets(2));
       expect(find.text('打开 .vv 文件'), findsOneWidget);
       expect(find.byIcon(Icons.file_open), findsOneWidget);
     });
@@ -106,7 +127,9 @@ void main() {
         ),
       );
 
-      final fab = tester.widget<FloatingActionButton>(find.byType(FloatingActionButton));
+      final fab = tester.widget<FloatingActionButton>(
+        find.widgetWithText(FloatingActionButton, '打开 .vv 文件'),
+      );
       expect(fab, isA<FloatingActionButton>());
     });
 
@@ -122,7 +145,7 @@ void main() {
       // Title large text
       expect(find.text('VV Viewer'), findsWidgets);
       // Subtitle text
-      expect(find.text('点击下方按钮打开 .vv 文件'), findsOneWidget);
+      expect(find.text('.vv 票据仅 40 秒有效，长时间后请用「从 PVE 直连」'), findsOneWidget);
     });
 
     testWidgets('should use Material 3 theme', (tester) async {
@@ -150,7 +173,7 @@ void main() {
       // AppBar at top
       expect(find.byType(AppBar), findsOneWidget);
       // FAB at bottom
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNWidgets(2));
       // Center content
       expect(find.byType(Center), findsWidgets);
     });
@@ -177,7 +200,7 @@ void main() {
         ),
       );
 
-      final textWidgets = tester.widgetList<Text>(find.text('点击下方按钮打开 .vv 文件'));
+      final textWidgets = tester.widgetList<Text>(find.text('.vv 票据仅 40 秒有效，长时间后请用「从 PVE 直连」'));
       expect(textWidgets, isNotEmpty);
     });
   });
@@ -206,7 +229,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.widgetWithText(FloatingActionButton, '打开 .vv 文件'));
       await tester.pumpAndSettle();
 
       expect(find.text('请选择 .vv 格式的文件'), findsOneWidget);
@@ -233,7 +256,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.widgetWithText(FloatingActionButton, '打开 .vv 文件'));
       await tester.pumpAndSettle();
 
       // Should navigate to ViewerScreen since connection is valid
@@ -256,7 +279,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.widgetWithText(FloatingActionButton, '打开 .vv 文件'));
       await tester.pumpAndSettle();
 
       // No exception means early return worked
@@ -279,7 +302,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.widgetWithText(FloatingActionButton, '打开 .vv 文件'));
       await tester.pumpAndSettle();
 
       expect(find.text('未选择文件'), findsOneWidget);
@@ -306,7 +329,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.widgetWithText(FloatingActionButton, '打开 .vv 文件'));
       await tester.pumpAndSettle();
 
       // Parsing VVParser.parse on "invalid content\nfoo=bar" should not throw since lines are valid format
@@ -337,7 +360,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.widgetWithText(FloatingActionButton, '打开 .vv 文件'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('host'), findsOneWidget);
@@ -364,7 +387,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.widgetWithText(FloatingActionButton, '打开 .vv 文件'));
       await tester.pumpAndSettle();
 
       // Should have navigated away from HomeScreen

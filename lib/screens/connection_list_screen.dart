@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../models/connection_type.dart';
 import '../models/vv_connection.dart';
 import '../providers.dart';
+import '../widgets/connection_edit_dialog.dart';
 import 'viewer_screen.dart';
 
 class ConnectionListScreen extends HookConsumerWidget {
@@ -47,6 +48,16 @@ class ConnectionListScreen extends HookConsumerWidget {
           loadConnections();
         }
       }
+    }
+
+    void editConnection(VVConnection connection) async {
+      final updated = await ConnectionEditDialog.show(
+        context,
+        initial: connection,
+      );
+      if (updated == null) return;
+      await storage.replaceConnection(connection, updated);
+      loadConnections();
     }
 
     void deleteConnection(VVConnection connection) async {
@@ -130,10 +141,35 @@ class ConnectionListScreen extends HookConsumerWidget {
                               ),
                           ],
                         ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          color: Colors.red,
-                          onPressed: () => deleteConnection(connection),
+                        trailing: PopupMenuButton<String>(
+                          tooltip: '更多',
+                          onSelected: (value) {
+                            if (value == 'edit') {
+                              editConnection(connection);
+                            } else if (value == 'delete') {
+                              deleteConnection(connection);
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(Icons.edit_outlined),
+                                title: Text('编辑'),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(Icons.delete_outline),
+                                title: Text('删除'),
+                              ),
+                            ),
+                          ],
                         ),
                         onTap: () => openConnection(connection),
                       ),
