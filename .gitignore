@@ -32,3 +32,4 @@ android/remoteClientLib/jni/libs/deps/FreeRDP/client/Android/Studio/freeRDPCore/
 macos/Flutter/ephemeral/
 .omc/state/
 .claude/settings.local.json
+macos/Flutter/GeneratedPluginRegistrant.swift
