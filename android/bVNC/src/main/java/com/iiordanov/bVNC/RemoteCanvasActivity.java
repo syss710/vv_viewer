@@ -328,6 +328,14 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             return;
         }
 
+        // A bring-to-front intent only makes sense for an existing instance; without one there is
+        // no session left to show, so do not fall through to the connection setup screen.
+        if (getIntent() != null && ACTION_BRING_TO_FRONT.equals(getIntent().getAction())) {
+            Log.w(TAG, "onCreate: bring-to-front but no live session, finishing");
+            finish();
+            return;
+        }
+
         Log.d(TAG, "OnCreate continuing with connection setup");
 
         requestWindowFeature(Window.FEATURE_NO_TITLE);
