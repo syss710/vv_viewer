@@ -284,6 +284,7 @@ class MainActivity : FlutterActivity() {
                         setDataAndType(uri, "application/x-virt-viewer")
                         putExtra("vv_file_path", realPath)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     }
                     startActivity(newIntent)
@@ -372,6 +373,7 @@ class MainActivity : FlutterActivity() {
                             putExtra("vv_file_path", urlHash) // 使用 hash 作为标识
                             putExtra("pve_url", uriString) // 保留原始 PVE URL
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         }
                         startActivity(newIntent)
@@ -502,7 +504,9 @@ class MainActivity : FlutterActivity() {
                 setDataAndType(uri, "application/x-virt-viewer")
                 putExtra("vv_file_path", filePath)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                // 不加 NEW_TASK，让 RemoteCanvasActivity 可以在同一个 task 中被复用
+                // Keep the canvas in its own task (taskAffinity ...spice) so relaunching
+                // MainActivity with CLEAR_TOP cannot destroy an active SPICE session.
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
             try {
