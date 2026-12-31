@@ -65,7 +65,6 @@ import android.widget.LinearLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ListView;
-
 import androidx.viewpager.widget.ViewPager;
 
 import androidx.annotation.NonNull;
@@ -123,7 +122,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     public static final Map<Integer, String> inputModeMap;
     private final static String TAG = "RemoteCanvasActivity";
     private static final int[] scalingModeIds = {R.id.itemZoomable, R.id.itemFitToScreen,
-            R.id.itemOneToOne};
+            R.id.itemOneToOne, R.id.itemFillScreen};
 
     static {
         inputModeMap = Map.of(
@@ -901,6 +900,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
      */
     void setModes() {
         Log.d(TAG, "setModes");
+        migrateInputModeIfNeeded();
         setInputHandler(getInputHandlerByName(connection.getInputMode()));
         AbstractScaling.getByScaleType(connection.getScaleMode()).setScaleTypeForActivity(this);
         initializeExtraKeysView();
@@ -1212,7 +1212,8 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             selectColorModel();
             return true;
             // Following sets one of the scaling options
-        } else if (itemId == R.id.itemZoomable || itemId == R.id.itemOneToOne || itemId == R.id.itemFitToScreen) {
+        } else if (itemId == R.id.itemZoomable || itemId == R.id.itemOneToOne
+                || itemId == R.id.itemFitToScreen || itemId == R.id.itemFillScreen) {
             AbstractScaling.getById(item.getItemId()).setScaleTypeForActivity(this);
             item.setChecked(true);
             showPanningState(false);
@@ -1250,6 +1251,15 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         } else if (itemId == R.id.itemHelpInputMode) {
             showDialog(R.id.itemHelpInputMode);
             return true;
+        } else if (itemId == R.id.itemOrientationLandscape) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            return true;
+        } else if (itemId == R.id.itemOrientationPortrait) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            return true;
+        } else if (itemId == R.id.itemOrientationAuto) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+            return true;
         } else {
             boolean inputModeSet = setInputMode(item.getItemId());
             item.setChecked(inputModeSet);
@@ -1284,6 +1294,25 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             return true;
         }
         return false;
+    }
+
+    /**
+     * One-time migration: connections created before the touchpad default existed still carry the
+     * old default ("direct, swipe pan"). Flip them to the simulated touchpad once.
+     */
+    private void migrateInputModeIfNeeded() {
+        final String key = "inputModeTouchpadDefaultMigrated";
+        if (Utils.querySharedPreferenceBoolean(this, key, false)) {
+            return;
+        }
+        if (TouchInputHandlerDirectSwipePan.ID.equals(connection.getInputMode())) {
+            Log.i(TAG, "Migrating input mode from direct swipe pan to touchpad");
+            connection.setInputMode(TouchInputHandlerTouchpad.ID);
+            connection.setFollowMouse(true);
+            connection.setFollowPan(true);
+            connection.save(this);
+        }
+        Utils.setSharedPreferenceBoolean(this, key, true);
     }
 
     private void setInputHandler(TouchInputHandler input) {

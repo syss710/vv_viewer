@@ -694,6 +694,12 @@ When you add or edit a connection, you will see a connection configuration page.
     <string name="scaling">Scaling</string>
     <string name="scaling_zoomable">Zoomable</string>
 
+    <string name="display">Display</string>
+    <string name="orientation_landscape">Force Landscape</string>
+    <string name="orientation_portrait">Force Portrait</string>
+    <string name="orientation_auto">Follow System Rotation</string>
+    <string name="fill_to_screen">Fill Screen (crop)</string>
+
     <!-- Send selected metakey -->
     <string name="send_button">Send</string>
     <string name="send_key_again">Send Key Again</string>

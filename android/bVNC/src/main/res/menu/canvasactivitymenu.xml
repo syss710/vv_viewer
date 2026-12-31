@@ -7,6 +7,25 @@
         android:title="@string/move_toolbar"
         app:showAsAction="always" />
 
+
+    <item
+        android:id="@+id/itemDisplay"
+        android:icon="@android:drawable/ic_menu_view"
+        android:title="@string/display"
+        app:showAsAction="always"
+        >
+        <menu>
+            <item
+                android:id="@+id/itemOrientationLandscape"
+                android:title="@string/orientation_landscape" />
+            <item
+                android:id="@+id/itemOrientationPortrait"
+                android:title="@string/orientation_portrait" />
+            <item
+                android:id="@+id/itemOrientationAuto"
+                android:title="@string/orientation_auto" />
+        </menu>
+    </item>
     <item
         android:id="@+id/extraKeysToggle"
         android:icon="@drawable/showkeys"
@@ -79,6 +98,9 @@
                 <item
                     android:id="@+id/itemOneToOne"
                     android:title="@string/one_to_one" />
+                <item
+                    android:id="@+id/itemFillScreen"
+                    android:title="@string/fill_to_screen" />
             </group>
         </menu>
     </item>
