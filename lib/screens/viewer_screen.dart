@@ -114,6 +114,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   Future<void> _launchSpice() async {
     if (_isLaunching) return;
 
+    // PVE connections need a freshly fetched .vv ticket; a bare spice:// URL from here
+    // lacks the proxy details and aSPICE falls back to its manual configuration screen.
+    if (_ticket != null) {
+      await _openPveRefresh();
+      return;
+    }
+
     setState(() {
       _isLaunching = true;
     });

@@ -59,8 +59,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _connect(VVConnection connection) async {
     final ticket = PveSpiceService.ticketOf(connection);
 
-    // PVE 票据只活 40 秒，历史记录里的票据必然过期，直接走现取票据
-    if (ticket != null && ticket.isExpired) {
+    // PVE spiceproxy tickets are short-lived and a spice:// URL never carries the full
+    // proxy/tls-port info, so always go through the PVE ticket refresh flow.
+    if (ticket != null) {
       await Navigator.push(
         context,
         MaterialPageRoute(
