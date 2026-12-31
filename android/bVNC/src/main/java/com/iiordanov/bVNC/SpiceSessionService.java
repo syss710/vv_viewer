@@ -22,6 +22,8 @@ import androidx.core.app.NotificationCompat;
 import com.undatech.remoteClientUi.R;
 
 public class SpiceSessionService extends Service {
+    /** True while a SPICE session is active; used by MainActivity to return to the canvas. */
+    public static volatile boolean isRunning = false;
     private static final String TAG = "SpiceSessionService";
     private static final String CHANNEL_ID = "spice_session";
     private static final int NOTIFICATION_ID = 2026;
@@ -31,6 +33,7 @@ public class SpiceSessionService extends Service {
         super.onCreate();
         createChannel();
         startForeground(NOTIFICATION_ID, buildNotification());
+        isRunning = true;
         Log.i(TAG, "foreground service started");
     }
 
@@ -48,6 +51,7 @@ public class SpiceSessionService extends Service {
     @Override
     public void onDestroy() {
         Log.i(TAG, "foreground service stopped");
+        isRunning = false;
         stopForeground(true);
         super.onDestroy();
     }

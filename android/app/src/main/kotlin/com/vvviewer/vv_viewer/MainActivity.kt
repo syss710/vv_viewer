@@ -177,6 +177,14 @@ class MainActivity : FlutterActivity() {
         Log.d(TAG, "onResume called, pendingIntent=$pendingIntent")
         pendingIntent?.let { handleIntent(it) }
         pendingIntent = null
+        // If a SPICE session is still active in its own task, bring the canvas back instead of
+        // leaving the user on the Flutter home screen (which would look like a disconnect).
+        if (com.iiordanov.bVNC.SpiceSessionService.isRunning) {
+            Log.d(TAG, "Active SPICE session, returning to RemoteCanvasActivity")
+            startActivity(Intent(this, com.iiordanov.bVNC.RemoteCanvasActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

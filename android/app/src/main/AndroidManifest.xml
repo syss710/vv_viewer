@@ -96,8 +96,8 @@
             android:resizeableActivity="true"
             android:theme="@style/AppTheme"
             android:excludeFromRecents="true"
-            android:taskAffinity="com.vvviewer.vv_viewer.main"
             android:windowSoftInputMode="stateHidden|adjustResize"
+            android:taskAffinity="com.vvviewer.vv_viewer.spice"
             tools:replace="android:taskAffinity">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
