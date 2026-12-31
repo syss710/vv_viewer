@@ -33,3 +33,9 @@ macos/Flutter/ephemeral/
 .omc/state/
 .claude/settings.local.json
 macos/Flutter/GeneratedPluginRegistrant.swift
+
+# Xcode 用户状态（含本机用户名，不入库）
+xcuserdata/
+*.xcuserstate
+ios/Pods/
+osx/Pods/
