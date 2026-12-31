@@ -708,6 +708,9 @@ When you add or edit a connection, you will see a connection configuration page.
     <string name="resolution_height_hint">Height (px)</string>
     <string name="resolution_apply">Apply</string>
     <string name="resolution_invalid">Enter a width between 320-7680 and a height between 240-4320</string>
+    <string name="spice_service_channel">SPICE session</string>
+    <string name="spice_service_title">SPICE session active</string>
+    <string name="spice_service_text">Tap to return; use Disconnect to end the session</string>
 
     <!-- Send selected metakey -->
     <string name="send_button">Send</string>

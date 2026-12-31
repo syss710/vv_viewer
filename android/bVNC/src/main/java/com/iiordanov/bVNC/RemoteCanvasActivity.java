@@ -943,6 +943,14 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         canvas.setDrawingCacheEnabled(false);
 
         SamsungDexUtils.INSTANCE.dexMetaKeyCapture(this);
+
+        // Keep the process alive when the user switches apps so the SPICE socket is not frozen.
+        try {
+            startForegroundService(new Intent(this, SpiceSessionService.class));
+            Log.i(TAG, "Started SpiceSessionService");
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not start SpiceSessionService: " + Log.getStackTraceString(t));
+        }
     }
 
     /*
@@ -1383,6 +1391,11 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     protected void onDestroy() {
         super.onDestroy();
         Log.i(TAG, "onDestroy called. taskId=" + getTaskId() + ", isFinishing=" + isFinishing());
+        try {
+            stopService(new Intent(this, SpiceSessionService.class));
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not stop SpiceSessionService: " + Log.getStackTraceString(t));
+        }
         // 执行关闭连接操作，避免阻塞主线程导致 ANR
         // SpiceCommunicator.close() 包含 native 调用 SpiceClientDisconnect()
         // 这会阻塞主线程导致 onDestroy ANR

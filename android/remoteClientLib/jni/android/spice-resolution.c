@@ -26,18 +26,21 @@
  * spice-gtk/glib headers, which are not available in this repository.
  */
 /*
- * In libspice.so this is an 8-byte OBJECT (a SpiceDisplay*), while the cerbero-built
- * libspiceglue.so exported it as a function. Calling it here would jump into data and
- * SIGSEGV, so read the variable instead.
+ * spice_connection* of the active connection. Its first member is SpiceSession *session, so the
+ * session can be read at offset 0 without depending on GLib property names (SpiceDisplay does
+ * not expose 'session' and its 'spice-session' property reads back NULL here).
+ *
+ * Both globals are 8-byte OBJECTs in libspice.so (they are exported as functions by the
+ * cerbero-built libspiceglue.so, which is not part of this APK - calling them there would jump
+ * into data and SIGSEGV).
  */
-extern void *global_display;
+extern void *global_conn;
 extern void *spice_session_get_channels(void *session);
 extern unsigned long spice_main_channel_get_type(void);
 extern void spice_main_channel_update_display_enabled(void *channel, int id, int enabled, int all);
 extern void spice_main_channel_update_display(void *channel, int id, int x, int y,
                                              int width, int height, int update);
 extern void spice_main_channel_send_monitor_config(void *channel);
-extern void g_object_get(void *object, const char *first_property, ...);
 extern int g_type_check_instance_is_a(void *instance, unsigned long iface_type);
 
 /* Minimal GList layout: { data, next, prev } */
@@ -49,19 +52,16 @@ typedef struct _GList {
 
 /* Finds the SpiceMainChannel of the active session. Returns NULL when not connected. */
 static void *find_main_channel(void) {
-    void *display = global_display;
-    if (!display) {
-        LOGE("no display object yet");
+    void *conn = global_conn;
+    if (!conn) {
+        LOGE("no active connection yet");
         return NULL;
     }
 
-    void *session = NULL;
-    /* The property is named "spice-session" on the SpiceChannel subclasses. */
-    g_object_get(display, "spice-session", &session, NULL);
-    if (!session)
-        g_object_get(display, "session", &session, NULL);
+    /* struct spice_connection { SpiceSession *session; ... } */
+    void *session = *(void **) conn;
     if (!session) {
-        LOGE("display has no session yet");
+        LOGE("connection has no session yet");
         return NULL;
     }
 

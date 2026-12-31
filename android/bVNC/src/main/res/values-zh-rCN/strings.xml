@@ -608,6 +608,9 @@ aRDP对应预定的功能：
     <string name="resolution_height_hint">高度（像素）</string>
     <string name="resolution_apply">应用</string>
     <string name="resolution_invalid">请输入 320-7680 之间的宽度和 240-4320 之间的高度</string>
+    <string name="spice_service_channel">SPICE 会话保持</string>
+    <string name="spice_service_title">SPICE 会话保持中</string>
+    <string name="spice_service_text">点此返回；在菜单中选择切断以结束会话</string>
     <string name="send_button">发送</string>
     <string name="send_key_again">再次发送键</string>
     <string name="shift_check">Shift</string>

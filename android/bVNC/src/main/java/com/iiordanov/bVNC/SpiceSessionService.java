@@ -1,0 +1,83 @@
+/**
+ * Foreground service that keeps the SPICE session alive while VV Viewer is in the background.
+ *
+ * The native SPICE threads and socket live in the app process. Without a foreground service
+ * MIUI freezes the process shortly after it goes to background, which drops the session and
+ * forces the user to reconnect. The user ends the session explicitly via "Disconnect".
+ */
+package com.iiordanov.bVNC;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+import android.util.Log;
+
+import androidx.core.app.NotificationCompat;
+
+import com.undatech.remoteClientUi.R;
+
+public class SpiceSessionService extends Service {
+    private static final String TAG = "SpiceSessionService";
+    private static final String CHANNEL_ID = "spice_session";
+    private static final int NOTIFICATION_ID = 2026;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createChannel();
+        startForeground(NOTIFICATION_ID, buildNotification());
+        Log.i(TAG, "foreground service started");
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        startForeground(NOTIFICATION_ID, buildNotification());
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        Log.i(TAG, "foreground service stopped");
+        stopForeground(true);
+        super.onDestroy();
+    }
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, getString(R.string.spice_service_channel),
+                    NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription(getString(R.string.spice_service_text));
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null)
+                nm.createNotificationChannel(channel);
+        }
+    }
+
+    private Notification buildNotification() {
+        Intent launch = new Intent(this, RemoteCanvasActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, launch, pendingFlags);
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(getString(R.string.spice_service_title))
+                .setContentText(getString(R.string.spice_service_text))
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setSilent(true)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .build();
+    }
+}
