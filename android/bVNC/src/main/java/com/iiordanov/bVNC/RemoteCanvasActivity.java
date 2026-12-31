@@ -70,6 +70,7 @@ import androidx.viewpager.widget.ViewPager;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.core.view.ViewCompat;
@@ -98,6 +99,8 @@ import com.iiordanov.bVNC.protocol.RemoteConnectionFactory;
 import com.iiordanov.util.SamsungDexUtils;
 import com.undatech.opaque.Connection;
 import com.undatech.opaque.RemoteClientLibConstants;
+import com.undatech.opaque.RfbConnectable;
+import com.undatech.opaque.SpiceCommunicator;
 import com.undatech.opaque.dialogs.SelectTextElementFragment;
 import com.undatech.opaque.util.GeneralUtils;
 import com.undatech.opaque.util.OnTouchViewMover;
@@ -123,6 +126,10 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     private final static String TAG = "RemoteCanvasActivity";
     private static final int[] scalingModeIds = {R.id.itemZoomable, R.id.itemFitToScreen,
             R.id.itemOneToOne, R.id.itemFillScreen};
+    // Ids for the display popup menu (orientation and scaling), see showDisplayMenu().
+    private static final int MENU_ID_ORIENTATION_LANDSCAPE = 4101;
+    private static final int MENU_ID_ORIENTATION_PORTRAIT = 4102;
+    private static final int MENU_ID_ORIENTATION_AUTO = 4103;
 
     static {
         inputModeMap = Map.of(
@@ -144,6 +151,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     boolean extraKeysHidden = false;
     volatile boolean softKeyboardUp;
     RemoteToolbar toolbar;
+    ImageButton displayMenuButton;
     View rootView;
     ActionBarHider actionBarHider = new ActionBarHider();
     ActionBarShower actionBarShower = new ActionBarShower();
@@ -443,6 +451,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         toolbar.getBackground().setAlpha(64);
         toolbar.setLayoutParams(params);
         setSupportActionBar(toolbar);
+        setupDisplayMenuButton();
         showActionBar();
     }
 
@@ -1251,14 +1260,17 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         } else if (itemId == R.id.itemHelpInputMode) {
             showDialog(R.id.itemHelpInputMode);
             return true;
-        } else if (itemId == R.id.itemOrientationLandscape) {
+        } else if (itemId == MENU_ID_ORIENTATION_LANDSCAPE) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             return true;
-        } else if (itemId == R.id.itemOrientationPortrait) {
+        } else if (itemId == MENU_ID_ORIENTATION_PORTRAIT) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
             return true;
-        } else if (itemId == R.id.itemOrientationAuto) {
+        } else if (itemId == MENU_ID_ORIENTATION_AUTO) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+            return true;
+        } else if (itemId == R.id.itemResolutionMatchScreen) {
+            requestRemoteResolution();
             return true;
         } else {
             boolean inputModeSet = setInputMode(item.getItemId());
@@ -1469,6 +1481,62 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         handler.postAtTime(actionBarHider, SystemClock.uptimeMillis() + hideToolbarDelay);
     }
 
+    /**
+     * The floating top-right button that opens the display menu (orientation and scaling).
+     * It is intentionally not an action bar item: in portrait the action bar is too narrow and
+     * extra items push the overflow button off screen.
+     */
+    private void setupDisplayMenuButton() {
+        displayMenuButton = findViewById(R.id.displayMenuButton);
+        if (displayMenuButton == null) {
+            return;
+        }
+        displayMenuButton.setOnClickListener(v -> showDisplayMenu());
+    }
+
+    private void setDisplayMenuButtonVisible(boolean visible) {
+        if (displayMenuButton != null) {
+            displayMenuButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void showDisplayMenu() {
+        if (displayMenuButton == null) {
+            return;
+        }
+        PopupMenu popup = new PopupMenu(this, displayMenuButton);
+        Menu menu = popup.getMenu();
+        menu.add(Menu.NONE, MENU_ID_ORIENTATION_LANDSCAPE, 0, R.string.orientation_landscape);
+        menu.add(Menu.NONE, MENU_ID_ORIENTATION_PORTRAIT, 1, R.string.orientation_portrait);
+        menu.add(Menu.NONE, MENU_ID_ORIENTATION_AUTO, 2, R.string.orientation_auto);
+        menu.add(Menu.NONE, R.id.itemFitToScreen, 3, R.string.fit_to_screen);
+        menu.add(Menu.NONE, R.id.itemFillScreen, 4, R.string.fill_to_screen);
+        menu.add(Menu.NONE, R.id.itemOneToOne, 5, R.string.one_to_one);
+        menu.add(Menu.NONE, R.id.itemResolutionMatchScreen, 6, R.string.resolution_match_screen);
+        popup.setOnMenuItemClickListener(this::onOptionsItemSelected);
+        popup.show();
+        showActionBar();
+    }
+
+    /**
+     * Asks the guest agent to switch the remote desktop to the resolution that matches the
+     * current view. Only effective when spice-vdagent runs in the guest.
+     */
+    private void requestRemoteResolution() {
+        int width = canvas.getDesiredWidth();
+        int height = canvas.getDesiredHeight();
+        Log.i(TAG, "requestRemoteResolution: " + width + "x" + height);
+        try {
+            RfbConnectable rfb = remoteConnection.getRfbConn();
+            if (rfb instanceof SpiceCommunicator) {
+                ((SpiceCommunicator) rfb).requestSpecificResolution(width, height);
+                canvas.displayOnScreenMessageShortDuration(R.string.resolution_match_requested);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "requestRemoteResolution failed: " + Log.getStackTraceString(t));
+        }
+    }
+
     public void showKeyboardIcon() {
         handler.removeCallbacks(keyboardIconShower);
         handler.postAtTime(keyboardIconShower, SystemClock.uptimeMillis() + 50);
@@ -1566,6 +1634,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
 
     private class ActionBarHider implements Runnable {
         public void run() {
+            setDisplayMenuButtonVisible(false);
             if (GeneralUtils.isTv(RemoteCanvasActivity.this)) {
                 keyboardIconForAndroidTv.setVisibility(View.GONE);
             } else {
@@ -1589,6 +1658,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
                 Log.d(TAG, "ActionBarShower: Showing ActionBar");
                 actionBar.show();
             }
+            setDisplayMenuButtonVisible(true);
         }
     }
 

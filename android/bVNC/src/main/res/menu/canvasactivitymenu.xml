@@ -9,24 +9,6 @@
 
 
     <item
-        android:id="@+id/itemDisplay"
-        android:icon="@android:drawable/ic_menu_view"
-        android:title="@string/display"
-        app:showAsAction="always"
-        >
-        <menu>
-            <item
-                android:id="@+id/itemOrientationLandscape"
-                android:title="@string/orientation_landscape" />
-            <item
-                android:id="@+id/itemOrientationPortrait"
-                android:title="@string/orientation_portrait" />
-            <item
-                android:id="@+id/itemOrientationAuto"
-                android:title="@string/orientation_auto" />
-        </menu>
-    </item>
-    <item
         android:id="@+id/extraKeysToggle"
         android:icon="@drawable/showkeys"
         android:onClick="extraKeysToggle"
@@ -156,6 +138,10 @@
         android:icon="@android:drawable/ic_menu_info_details"
         android:numericShortcut="9"
         android:title="@string/info"
+        />
+    <item
+        android:id="@+id/itemResolutionMatchScreen"
+        android:title="@string/resolution_match_screen"
         />
     <item
         android:id="@+id/itemHelpInputMode"

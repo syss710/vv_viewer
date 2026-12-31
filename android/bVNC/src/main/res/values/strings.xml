@@ -699,6 +699,8 @@ When you add or edit a connection, you will see a connection configuration page.
     <string name="orientation_portrait">Force Portrait</string>
     <string name="orientation_auto">Follow System Rotation</string>
     <string name="fill_to_screen">Fill Screen (crop)</string>
+    <string name="resolution_match_screen">Resolution: Match Screen</string>
+    <string name="resolution_match_requested">Requested matching resolution</string>
 
     <!-- Send selected metakey -->
     <string name="send_button">Send</string>
