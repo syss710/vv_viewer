@@ -589,7 +589,6 @@ public class SpiceCommunicator extends RfbConnectable {
         int height = requestedHeight % 2 == 1 ? requestedHeight - 1 : requestedHeight;
         Log.i(TAG, "Requesting remote resolution: " + width + "x" + height);
         try {
-            canvas.waitUntilInflated();
             SpiceRequestResolution(width, height);
             writePointerEvent(0, 0, 0, 0, true);
         } catch (Throwable t) {
@@ -623,7 +622,7 @@ public class SpiceCommunicator extends RfbConnectable {
         if (isRequestingNewDisplayResolution) {
             handler.postDelayed(() -> {
                 setIsInNormalProtocol(true);
-                requestResolution(canvas.getDesiredWidth(), canvas.getDesiredHeight());
+                requestResolution(screenWidth(), screenHeight());
             }, INITIAL_REQUEST_RESOLUTION_DELAY);
         }
 
@@ -639,14 +638,27 @@ public class SpiceCommunicator extends RfbConnectable {
     }
 
     /**
+     * Local view size in pixels. Deliberately not canvas.getDesiredWidth(): for a SPICE
+     * connection that reports the RDP "custom resolution" setting, which is 0 unless the user
+     * configured one, so resolution requests would go out as 0x0.
+     */
+    private int screenWidth() {
+        return canvas.getWidth();
+    }
+
+    private int screenHeight() {
+        return canvas.getHeight();
+    }
+
+    /**
      * Asks the guest agent for a resolution matching the local view, once, when it differs.
      * Gives up after a few attempts so a guest without vdagent cannot cause a request loop.
      */
     private void matchRemoteResolution() {
         if (!autoMatchResolution)
             return;
-        int desiredWidth = canvas.getDesiredWidth();
-        int desiredHeight = canvas.getDesiredHeight();
+        int desiredWidth = screenWidth();
+        int desiredHeight = screenHeight();
         if (desiredWidth < 2 || desiredHeight < 2)
             return;
         if (desiredWidth == width && desiredHeight == height) {

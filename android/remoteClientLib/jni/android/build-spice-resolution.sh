@@ -16,11 +16,15 @@ fi
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="$SRC_DIR/../../../app/src/main/jniLibs/arm64-v8a"
+# libspice.so (aSPICE glue) and libgstreamer_android.so (glib/gobject) are already packaged
+# in the APK; link against them instead of resolving their symbols at run time.
+SPICE_LIB_DIR="$SRC_DIR/../../../remoteClientLib/src/main/jniLibs/arm64-v8a"
 
 mkdir -p "$OUT_DIR"
 "$CC" -shared -fPIC -O2 -Wall -Wextra \
     -Wl,-z,max-page-size=16384 \
     -o "$OUT_DIR/libspice-resolution.so" \
     "$SRC_DIR/spice-resolution.c" \
-    -ldl -llog
+    -L"$SPICE_LIB_DIR" -lspice -lgstreamer_android \
+    -llog
 echo "built $OUT_DIR/libspice-resolution.so"

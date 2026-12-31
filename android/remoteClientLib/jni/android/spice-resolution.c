@@ -1,18 +1,17 @@
 /**
  * Thin JNI shim that requests a new remote resolution over the SPICE main channel.
  *
- * The prebuilt libspiceglue.so shipped in this repository was compiled before
+ * The prebuilt libspice.so shipped in this repository was compiled before
  * SpiceRequestResolution() existed, so the Java native method of the same name had no
  * implementation. Rebuilding the whole spice-gtk / gstreamer stack via cerbero just for
- * that single call is disproportionate, so instead this library resolves the handful of
- * symbols it needs at runtime from the already-loaded spice libraries and drives the
- * guest agent through spice_main_channel_send_monitor_config().
+ * that single call is disproportionate, so instead this library simply links against the
+ * spice libraries that are already packaged in the APK and drives the guest agent through
+ * spice_main_channel_send_monitor_config().
  *
  * Requires the guest to run the SPICE guest agent (spice-vdagent).
  */
 
 #include <jni.h>
-#include <dlfcn.h>
 #include <android/log.h>
 #include <stddef.h>
 
@@ -21,6 +20,21 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
 
+/*
+ * Symbols provided by libspice.so (the aSPICE glue library) and libgstreamer_android.so
+ * (glib/gobject). Declared as opaque pointers: we deliberately avoid pulling in the
+ * spice-gtk/glib headers, which are not available in this repository.
+ */
+extern void *global_display(void);
+extern void *spice_session_get_channels(void *session);
+extern unsigned long spice_main_channel_get_type(void);
+extern void spice_main_channel_update_display_enabled(void *channel, int id, int enabled, int all);
+extern void spice_main_channel_update_display(void *channel, int id, int x, int y,
+                                             int width, int height, int update);
+extern void spice_main_channel_send_monitor_config(void *channel);
+extern void g_object_get(void *object, const char *first_property, ...);
+extern int g_type_check_instance_is_a(void *instance, unsigned long iface_type);
+
 /* Minimal GList layout: { data, next, prev } */
 typedef struct _GList {
     void *data;
@@ -28,66 +42,8 @@ typedef struct _GList {
     struct _GList *prev;
 } GList;
 
-typedef void *(*fn_global_display)(void);
-typedef void (*fn_g_object_get)(void *object, const char *first_property, ...);
-typedef void *(*fn_session_get_channels)(void *session);
-typedef unsigned long (*fn_get_type)(void);
-typedef int (*fn_is_a)(void *instance, unsigned long iface_type);
-typedef void (*fn_update_display_enabled)(void *main_channel, int id, int enabled, int all);
-typedef void (*fn_update_display)(void *main_channel, int id, int x, int y, int width, int height, int update);
-typedef void (*fn_send_monitor_config)(void *main_channel);
-
-static void *lookup(const char *name) {
-    void *sym = dlsym(RTLD_DEFAULT, name);
-    if (sym)
-        return sym;
-
-    /*
-     * The spice/glib libraries are loaded with RTLD_LOCAL by the Android linker, so look the
-     * symbol up inside the glue libraries (and their dependency chains) explicitly. libspice.so
-     * statically links spice-client-glib and depends on libgstreamer_android.so, which carries
-     * the glib/gobject symbols.
-     */
-    static const char *const candidates[] = {"libspice.so", "libspiceglue.so"};
-    static void *handles[sizeof(candidates) / sizeof(candidates[0])];
-    static int resolved;
-
-    if (!resolved) {
-        resolved = 1;
-        for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-            handles[i] = dlopen(candidates[i], RTLD_NOW | RTLD_NOLOAD);
-            if (!handles[i])
-                handles[i] = dlopen(candidates[i], RTLD_NOW);
-            if (!handles[i])
-                LOGD("could not open %s: %s", candidates[i], dlerror());
-        }
-    }
-
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-        if (!handles[i])
-            continue;
-        sym = dlsym(handles[i], name);
-        if (sym)
-            return sym;
-    }
-    return NULL;
-}
-
 /* Finds the SpiceMainChannel of the active session. Returns NULL when not connected. */
 static void *find_main_channel(void) {
-    fn_global_display global_display = (fn_global_display) lookup("global_display");
-    fn_g_object_get object_get = (fn_g_object_get) lookup("g_object_get");
-    fn_session_get_channels get_channels = (fn_session_get_channels) lookup("spice_session_get_channels");
-    fn_get_type main_channel_get_type = (fn_get_type) lookup("spice_main_channel_get_type");
-    fn_is_a check_is_a = (fn_is_a) lookup("g_type_check_instance_is_a");
-
-    if (!global_display || !object_get || !get_channels || !main_channel_get_type || !check_is_a) {
-        LOGE("missing symbols (global_display=%p g_object_get=%p get_channels=%p get_type=%p is_a=%p)",
-             (void *) global_display, (void *) object_get, (void *) get_channels,
-             (void *) main_channel_get_type, (void *) check_is_a);
-        return NULL;
-    }
-
     void *display = global_display();
     if (!display) {
         LOGE("no display object yet");
@@ -95,17 +51,16 @@ static void *find_main_channel(void) {
     }
 
     void *session = NULL;
-    object_get(display, "session", &session, NULL);
+    g_object_get(display, "session", &session, NULL);
     if (!session) {
-        LOGE("display has no session");
+        LOGE("display has no session yet");
         return NULL;
     }
 
-    unsigned long main_type = main_channel_get_type();
-    for (GList *item = (GList *) get_channels(session); item; item = item->next) {
-        if (item->data && check_is_a(item->data, main_type)) {
+    unsigned long main_type = spice_main_channel_get_type();
+    for (GList *item = (GList *) spice_session_get_channels(session); item; item = item->next) {
+        if (item->data && g_type_check_instance_is_a(item->data, main_type))
             return item->data;
-        }
     }
     LOGE("main channel not found in session");
     return NULL;
@@ -113,25 +68,14 @@ static void *find_main_channel(void) {
 
 /* Returns 0 on success, negative on failure. */
 static int request_resolution(int width, int height) {
-    fn_update_display_enabled update_display_enabled =
-            (fn_update_display_enabled) lookup("spice_main_channel_update_display_enabled");
-    fn_update_display update_display = (fn_update_display) lookup("spice_main_channel_update_display");
-    fn_send_monitor_config send_monitor_config =
-            (fn_send_monitor_config) lookup("spice_main_channel_send_monitor_config");
-
-    if (!update_display_enabled || !update_display || !send_monitor_config) {
-        LOGE("missing main channel symbols");
-        return -1;
-    }
-
     void *main_channel = find_main_channel();
     if (!main_channel)
         return -2;
 
     /* Single display setup: display id 0, enabled, not "all displays". */
-    update_display_enabled(main_channel, 0, 1, 0);
-    update_display(main_channel, 0, 0, 0, width, height, 1);
-    send_monitor_config(main_channel);
+    spice_main_channel_update_display_enabled(main_channel, 0, 1, 0);
+    spice_main_channel_update_display(main_channel, 0, 0, 0, width, height, 1);
+    spice_main_channel_send_monitor_config(main_channel);
     LOGI("requested remote resolution %dx%d", width, height);
     return 0;
 }
