@@ -4,8 +4,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../models/vv_connection.dart';
 import '../models/connection_type.dart';
 import '../providers.dart';
+import '../services/app_logger.dart';
+import '../services/pve_spice_service.dart';
 import '../services/spice_launcher_service.dart';
 import 'embedded_spice_screen.dart';
+import 'pve_spice_screen.dart';
 
 class ViewerScreen extends ConsumerStatefulWidget {
   final VVConnection connection;
@@ -29,6 +32,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     super.initState();
     _checkAspiceInstallation();
     _saveToHistory();
+    // PVE connections can only be opened with a freshly fetched ticket, so go straight to the
+    // connection screen instead of leaving the user on an informational page.
+    if (_ticket != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openPveRefresh();
+      });
+    }
   }
 
   @override
@@ -38,6 +48,19 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     if (widget.connection != oldWidget.connection) {
       _checkAspiceInstallation();
     }
+  }
+
+  /// .vv 里的 PVE spiceproxy 票据（非 PVE 代理票据时为 null）
+  SpiceProxyTicket? get _ticket => PveSpiceService.ticketOf(widget.connection);
+
+  /// 打开"从 PVE 现取票据"页面
+  Future<void> _openPveRefresh() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PveSpiceScreen(connection: widget.connection),
+      ),
+    );
   }
 
   Future<void> _checkAspiceInstallation() async {
@@ -51,9 +74,17 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       _isChecking = false;
     });
 
-    // 如果内嵌可用，自动启动连接
+    // 如果内嵌可用，自动启动连接；但 PVE 票据已过期时不要白连一次
     if (embeddedAvailable && widget.connection.type == ConnectionType.spice) {
-      _autoLaunchEmbeddedSpice();
+      final ticket = _ticket;
+      if (ticket != null && ticket.isExpired) {
+        AppLogger.warn(
+          LogTags.pve,
+          'ticket expired (${ticket.age.inSeconds}s old), skip auto launch',
+        );
+      } else {
+        _autoLaunchEmbeddedSpice();
+      }
     }
   }
 
@@ -89,6 +120,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
 
   Future<void> _launchSpice() async {
     if (_isLaunching) return;
+
+    // PVE connections need a freshly fetched .vv ticket; a bare spice:// URL from here
+    // lacks the proxy details and aSPICE falls back to its manual configuration screen.
+    if (_ticket != null) {
+      await _openPveRefresh();
+      return;
+    }
 
     setState(() {
       _isLaunching = true;
@@ -167,6 +205,10 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _buildStatusCard(),
+            if (_ticket != null) ...[
+              const SizedBox(height: 12),
+              _buildTicketCard(),
+            ],
             const SizedBox(height: 20),
             Card(
               child: Padding(
@@ -264,6 +306,66 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                 icon: const Icon(Icons.download),
                 label: const Text('安装'),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTicketCard() {
+    final ticket = _ticket!;
+    final expired = ticket.isExpired;
+    final scheme = Theme.of(context).colorScheme;
+    final containerColor =
+        expired ? scheme.errorContainer : scheme.tertiaryContainer;
+    final onContainerColor =
+        expired ? scheme.onErrorContainer : scheme.onTertiaryContainer;
+
+    return Card(
+      color: containerColor,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(expired ? Icons.timer_off : Icons.timer, color: onContainerColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        expired ? 'SPICE 票据已过期' : 'SPICE 票据有效',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: onContainerColor,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        expired
+                            ? 'PVE 只接受 40 秒内的票据（已过期 ${ticket.age.inSeconds} 秒），'
+                                '直接连接会被代理拒绝（401 invalid ticket）。'
+                            : '剩余 ${ticket.remaining.inSeconds} 秒，可立即连接。',
+                        style: TextStyle(fontSize: 12, color: onContainerColor),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: _openPveRefresh,
+              icon: const Icon(Icons.cloud_sync),
+              label: const Text('从 PVE 重新获取票据并连接'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: expired ? scheme.error : scheme.primary,
+                foregroundColor: expired ? scheme.onError : scheme.onPrimary,
+              ),
+            ),
           ],
         ),
       ),

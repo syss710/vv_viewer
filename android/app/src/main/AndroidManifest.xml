@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.REORDER_TASKS"/>
 
     <uses-feature
         android:name="android.hardware.usb.host"
@@ -45,7 +49,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:taskAffinity="com.vvviewer.vv_viewer.main"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -92,9 +96,8 @@
             android:exported="true"
             android:resizeableActivity="true"
             android:theme="@style/AppTheme"
-            android:excludeFromRecents="true"
-            android:taskAffinity="com.vvviewer.vv_viewer.main"
             android:windowSoftInputMode="stateHidden|adjustResize"
+            android:taskAffinity="com.vvviewer.vv_viewer.spice"
             tools:replace="android:taskAffinity">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -121,5 +124,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Keeps the SPICE session alive while the app is in the background -->
+        <service
+            android:name="com.iiordanov.bVNC.SpiceSessionService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

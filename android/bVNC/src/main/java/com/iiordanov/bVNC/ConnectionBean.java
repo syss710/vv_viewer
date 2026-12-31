@@ -32,6 +32,7 @@ import androidx.annotation.NonNull;
 
 import com.antlersoft.android.dbimpl.NewInstance;
 import com.iiordanov.bVNC.input.TouchInputHandlerDirectSwipePan;
+import com.iiordanov.bVNC.input.TouchInputHandlerTouchpad;
 import com.iiordanov.util.NetworkUtils;
 import com.undatech.opaque.util.GeneralUtils;
 import com.undatech.remoteClientUi.R;
@@ -183,7 +184,7 @@ public class ConnectionBean extends AbstractConnectionBean implements Comparable
     private static String getDefaultInputMode(Context context) {
         String inputMode;
         inputMode = Utils.querySharedPreferenceString(context, Constants.defaultInputMethodTag,
-                TouchInputHandlerDirectSwipePan.ID);
+                TouchInputHandlerTouchpad.ID);
         return inputMode;
     }
 

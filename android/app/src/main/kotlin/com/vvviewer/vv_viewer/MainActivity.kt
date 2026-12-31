@@ -135,6 +135,25 @@ class MainActivity : FlutterActivity() {
                     val uri = getIntent()?.data
                     result.success(uri?.toString())
                 }
+                "savePvePassword" -> {
+                    val key = call.argument<String>("key")
+                    val password = call.argument<String>("password")
+                    if (key != null && password != null) {
+                        PveCredentialStore.save(this, key, password)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "loadPvePassword" -> {
+                    val key = call.argument<String>("key")
+                    result.success(key?.let { PveCredentialStore.load(this, it) })
+                }
+                "deletePvePassword" -> {
+                    val key = call.argument<String>("key")
+                    if (key != null) PveCredentialStore.delete(this, key)
+                    result.success(true)
+                }
                 "resetConnectionState" -> {
                     // 重置连接状态（连接关闭时调用）
                     resetConnectionState()
@@ -177,6 +196,22 @@ class MainActivity : FlutterActivity() {
         Log.d(TAG, "onResume called, pendingIntent=$pendingIntent")
         pendingIntent?.let { handleIntent(it) }
         pendingIntent = null
+        // If a SPICE session is still active in its own task, bring the canvas back instead of
+        // leaving the user on the Flutter home screen (which would look like a disconnect).
+        if (com.iiordanov.bVNC.SpiceSessionService.isRunning) {
+            // Reuse the running canvas instance via the bring-to-front action:
+            // RemoteCanvasActivity.onNewIntent() returns early for it, so the session is kept.
+            // Finishing MainActivity instead would tear the canvas down together with this task.
+            Log.d(TAG, "Active SPICE session, bringing canvas to front")
+            startActivity(
+                Intent(this, com.iiordanov.bVNC.RemoteCanvasActivity::class.java).apply {
+                    action = com.iiordanov.bVNC.RemoteCanvasActivity.ACTION_BRING_TO_FRONT
+                    // No NEW_TASK: the canvas shares this task, so SINGLE_TOP reuses the running
+                    // instance (and clears MainActivity above it) instead of creating a new one.
+                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -259,17 +294,18 @@ class MainActivity : FlutterActivity() {
             }
 
             if (isSameConnection) {
-                // 同一连接：使用 CLEAR_TOP 唤醒现有 Activity
-                Log.d(TAG, "Same connection, using CLEAR_TOP to bring to front")
+                // Same connection: re-open with NEW_TASK only. CLEAR_TOP would make the system
+                // reuse MainActivity's task, which then destroys the canvas on app relaunch.
+                Log.d(TAG, "Same connection, reopening canvas with NEW_TASK")
                 try {
                     val newIntent = Intent(Intent.ACTION_VIEW).apply {
                         setClass(this@MainActivity, com.iiordanov.bVNC.RemoteCanvasActivity::class.java)
                         setDataAndType(uri, "application/x-virt-viewer")
                         putExtra("vv_file_path", realPath)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    startActivity(newIntent)
+                    applicationContext.startActivity(newIntent)
                     Log.d(TAG, "Started RemoteCanvasActivity with CLEAR_TOP for same connection")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -286,7 +322,7 @@ class MainActivity : FlutterActivity() {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    startActivity(newIntent)
+                    applicationContext.startActivity(newIntent)
                     Log.d(TAG, "Started RemoteCanvasActivity with NEW_TASK")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -347,7 +383,8 @@ class MainActivity : FlutterActivity() {
                 // 直接将 spice+ URL 传递给 RemoteCanvasActivity
                 // 使用 urlHash 作为 vv_file_path 以便在 onNewIntent 中正确比较
                 if (isSameConnection) {
-                    // 同一连接：使用 CLEAR_TOP 唤醒现有 Activity
+                    // Same connection: never use CLEAR_TOP here, it pins the canvas to the
+                    // MainActivity task and the session dies on app relaunch.
                     try {
                         val newIntent = Intent(Intent.ACTION_VIEW).apply {
                             setClass(this@MainActivity, com.iiordanov.bVNC.RemoteCanvasActivity::class.java)
@@ -355,9 +392,9 @@ class MainActivity : FlutterActivity() {
                             putExtra("vv_file_path", urlHash) // 使用 hash 作为标识
                             putExtra("pve_url", uriString) // 保留原始 PVE URL
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(newIntent)
+                        applicationContext.startActivity(newIntent)
                         Log.d(TAG, "Started RemoteCanvasActivity with CLEAR_TOP for same PVE connection")
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -373,7 +410,7 @@ class MainActivity : FlutterActivity() {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(newIntent)
+                        applicationContext.startActivity(newIntent)
                         Log.d(TAG, "Started RemoteCanvasActivity with NEW_TASK for PVE connection")
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -485,11 +522,13 @@ class MainActivity : FlutterActivity() {
                 setDataAndType(uri, "application/x-virt-viewer")
                 putExtra("vv_file_path", filePath)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                // 不加 NEW_TASK，让 RemoteCanvasActivity 可以在同一个 task 中被复用
+                // Keep the canvas in its own task (taskAffinity ...spice) so relaunching
+                // MainActivity with CLEAR_TOP cannot destroy an active SPICE session.
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
             try {
-                startActivity(intent)
+                applicationContext.startActivity(intent)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
             }

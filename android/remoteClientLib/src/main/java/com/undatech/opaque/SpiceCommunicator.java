@@ -65,6 +65,8 @@ public class SpiceCommunicator extends RfbConnectable {
     static {
         System.loadLibrary("gstreamer_android");
         System.loadLibrary("spice");
+        // Thin shim providing SpiceRequestResolution(); the prebuilt libspice.so predates it.
+        System.loadLibrary("spice-resolution");
     }
 
     boolean isInNormalProtocol = false;
@@ -135,6 +137,11 @@ public class SpiceCommunicator extends RfbConnectable {
     private final Viewable canvas;
     private ArrayList<String> vmNames = null;
     private boolean isRequestingNewDisplayResolution;
+    /** Match the remote resolution to the local screen automatically after connecting. */
+    private boolean autoMatchResolution = true;
+    private int autoMatchAttempts = 0;
+    /** Auto matching runs once per connection; rotations and guest changes come later. */
+    private boolean autoMatchDone = false;
     private final boolean usbEnabled;
     private Context savedContext;
 
@@ -570,6 +577,27 @@ public class SpiceCommunicator extends RfbConnectable {
         }
     }
 
+    /**
+     * Requests the given remote resolution from the guest agent, regardless of the
+     * "auto request display resolution" connection setting. Needs spice-vdagent in the guest.
+     */
+    public void requestSpecificResolution(int requestedWidth, int requestedHeight) {
+        if (requestedWidth < 2 || requestedHeight < 2) {
+            Log.w(TAG, "Ignoring invalid resolution request: " + requestedWidth + "x" + requestedHeight);
+            return;
+        }
+        // Keep the values even, some guest drivers dislike odd dimensions.
+        int width = requestedWidth % 2 == 1 ? requestedWidth - 1 : requestedWidth;
+        int height = requestedHeight % 2 == 1 ? requestedHeight - 1 : requestedHeight;
+        Log.i(TAG, "Requesting remote resolution: " + width + "x" + height);
+        try {
+            SpiceRequestResolution(width, height);
+            writePointerEvent(0, 0, 0, 0, true);
+        } catch (Throwable t) {
+            Log.e(TAG, "Could not request remote resolution: " + Log.getStackTraceString(t));
+        }
+    }
+
     synchronized public void spiceAttachUsbDeviceByFileDescriptor(int fDesc) {
         Log.d(TAG, "Attaching USB device by fd: " + fDesc);
         if (!SpiceAttachUsbDeviceByFileDescriptor(fDesc)) {
@@ -596,10 +624,58 @@ public class SpiceCommunicator extends RfbConnectable {
         if (isRequestingNewDisplayResolution) {
             handler.postDelayed(() -> {
                 setIsInNormalProtocol(true);
-                requestResolution(canvas.getDesiredWidth(), canvas.getDesiredHeight());
+                requestResolution(screenWidth(), screenHeight());
             }, INITIAL_REQUEST_RESOLUTION_DELAY);
         }
+
+        if (autoMatchResolution && !autoMatchDone) {
+            autoMatchDone = true;
+            handler.postDelayed(this::matchRemoteResolution, INITIAL_REQUEST_RESOLUTION_DELAY);
+        }
         usbDeviceManager.getUsbDevicePermissions();
+    }
+
+    public void setAutoMatchResolution(boolean enabled) {
+        Log.i(TAG, "setAutoMatchResolution: " + enabled);
+        this.autoMatchResolution = enabled;
+    }
+
+    /**
+     * Local view size in pixels. Deliberately not canvas.getDesiredWidth(): for a SPICE
+     * connection that reports the RDP "custom resolution" setting, which is 0 unless the user
+     * configured one, so resolution requests would go out as 0x0.
+     */
+    private int screenWidth() {
+        return canvas.getWidth();
+    }
+
+    private int screenHeight() {
+        return canvas.getHeight();
+    }
+
+    /**
+     * Asks the guest agent for a resolution matching the local view, once, when it differs.
+     * Gives up after a few attempts so a guest without vdagent cannot cause a request loop.
+     */
+    private void matchRemoteResolution() {
+        if (!autoMatchResolution)
+            return;
+        int desiredWidth = screenWidth();
+        int desiredHeight = screenHeight();
+        if (desiredWidth < 2 || desiredHeight < 2)
+            return;
+        if (desiredWidth == width && desiredHeight == height) {
+            Log.d(TAG, "Remote resolution already matches the screen: " + width + "x" + height);
+            autoMatchAttempts = 0;
+            return;
+        }
+        if (autoMatchAttempts >= 3) {
+            Log.w(TAG, "Giving up on matching remote resolution to " + desiredWidth + "x" + desiredHeight
+                    + " - is spice-vdagent running in the guest?");
+            return;
+        }
+        autoMatchAttempts++;
+        requestSpecificResolution(desiredWidth, desiredHeight);
     }
 
     class SpiceThread extends Thread {

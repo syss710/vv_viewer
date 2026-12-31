@@ -140,7 +140,11 @@ void main() {
 
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+
       expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
     });
 
     testWidgets('should show delete confirmation dialog when delete is tapped', (WidgetTester tester) async {
@@ -167,7 +171,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Tap delete button
+      // 打开条目菜单再点删除
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.delete_outline));
       await tester.pumpAndSettle();
 
@@ -201,7 +207,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Tap delete button
+      // 打开条目菜单再点删除
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.delete_outline));
       await tester.pumpAndSettle();
 

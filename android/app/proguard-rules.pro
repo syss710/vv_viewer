@@ -16,3 +16,9 @@
 # 这些方法只被 native 代码调用，R8 混淆/裁剪会导致 NoSuchMethodError 崩溃。
 -keep class com.undatech.opaque.SpiceCommunicator { *; }
 
+# bVNC: BCFactory 用 ClassLoader.loadClass("com.iiordanov.android.bc.XXX") 按名字反射
+# 创建实现类（BCActivityManagerV5 / BCGestureDetectorDefault / BCHapticDefault /
+# BCMotionEvent5 / BCMotionEvent4 / BCStorageContext8 / BCStorageContext7）。
+# R8 看不到这些引用就会把它们删掉，导致 RemoteCanvas.reallocateDrawable() 抛
+# RuntimeException: Error instantiating → 画布位图分配失败 → SPICE 连上了却是黑屏。
+-keep class com.iiordanov.android.bc.** { *; }

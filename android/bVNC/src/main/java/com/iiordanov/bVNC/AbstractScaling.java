@@ -30,7 +30,8 @@ import com.undatech.remoteClientUi.R;
  * A scaling mode for the VncCanvas; based on ImageView.ScaleType
  */
 public abstract class AbstractScaling {
-    private static final int scaleModeIds[] = {R.id.itemFitToScreen, R.id.itemOneToOne, R.id.itemZoomable};
+    private static final int scaleModeIds[] = {R.id.itemFitToScreen, R.id.itemOneToOne, R.id.itemZoomable,
+            R.id.itemFillScreen};
 
     private static AbstractScaling[] scalings;
     protected ImageView.ScaleType scaleType;
@@ -54,6 +55,8 @@ public abstract class AbstractScaling {
                         scalings[i] = new OneToOneScaling();
                     } else if (id == R.id.itemZoomable) {
                         scalings[i] = new ZoomScaling();
+                    } else if (id == R.id.itemFillScreen) {
+                        scalings[i] = new CropFillScaling();
                     }
                 }
                 return scalings[i];

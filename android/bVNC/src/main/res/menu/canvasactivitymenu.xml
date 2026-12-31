@@ -7,13 +7,14 @@
         android:title="@string/move_toolbar"
         app:showAsAction="always" />
 
+
     <item
         android:id="@+id/extraKeysToggle"
         android:icon="@drawable/showkeys"
         android:onClick="extraKeysToggle"
         android:padding="0dp"
         android:title="@string/extra_keys_enable"
-        app:showAsAction="always" />
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/actionShowKeyboard"
@@ -28,6 +29,13 @@
         app:actionViewClass="com.iiordanov.bVNC.input.ScrollWheelButton"
         android:title="@string/scroll_wheel"
         app:showAsAction="always" />
+
+    <item
+        android:id="@+id/itemDisplay"
+        android:icon="@drawable/ic_display_36dp"
+        android:title="@string/display"
+        app:showAsAction="always"
+        />
 
     <item
         android:id="@+id/itemExtraKeys"
@@ -79,6 +87,9 @@
                 <item
                     android:id="@+id/itemOneToOne"
                     android:title="@string/one_to_one" />
+                <item
+                    android:id="@+id/itemFillScreen"
+                    android:title="@string/fill_to_screen" />
             </group>
         </menu>
     </item>
@@ -134,6 +145,10 @@
         android:icon="@android:drawable/ic_menu_info_details"
         android:numericShortcut="9"
         android:title="@string/info"
+        />
+    <item
+        android:id="@+id/itemResolutionMatchScreen"
+        android:title="@string/resolution_match_screen"
         />
     <item
         android:id="@+id/itemHelpInputMode"

@@ -65,12 +65,15 @@ import android.widget.LinearLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ListView;
+import android.widget.Toast;
+import android.widget.EditText;
 
 import androidx.viewpager.widget.ViewPager;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.core.view.ViewCompat;
@@ -99,6 +102,8 @@ import com.iiordanov.bVNC.protocol.RemoteConnectionFactory;
 import com.iiordanov.util.SamsungDexUtils;
 import com.undatech.opaque.Connection;
 import com.undatech.opaque.RemoteClientLibConstants;
+import com.undatech.opaque.RfbConnectable;
+import com.undatech.opaque.SpiceCommunicator;
 import com.undatech.opaque.dialogs.SelectTextElementFragment;
 import com.undatech.opaque.util.GeneralUtils;
 import com.undatech.opaque.util.OnTouchViewMover;
@@ -123,7 +128,15 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     public static final Map<Integer, String> inputModeMap;
     private final static String TAG = "RemoteCanvasActivity";
     private static final int[] scalingModeIds = {R.id.itemZoomable, R.id.itemFitToScreen,
-            R.id.itemOneToOne};
+            R.id.itemOneToOne, R.id.itemFillScreen};
+    // Ids for the display popup menu (orientation and scaling), see showDisplayMenu().
+    private static final int MENU_ID_ORIENTATION_LANDSCAPE = 4101;
+    private static final int MENU_ID_ORIENTATION_PORTRAIT = 4102;
+    private static final int MENU_ID_ORIENTATION_AUTO = 4103;
+    /** Intent action used by the foreground-service notification to bring this canvas forward. */
+    public static final String ACTION_BRING_TO_FRONT = "com.vvviewer.vv_viewer.action.BRING_TO_FRONT";
+    /** Bounded retries for re-fitting the canvas after a rotation. */
+    private int rotationRetries = 0;
 
     static {
         inputModeMap = Map.of(
@@ -241,6 +254,19 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             Log.d(TAG, "correctAfterRotation: canvasZoomer is null, returning");
             return;
         }
+        if (canvas.getWidth() == 0 || canvas.getHeight() == 0) {
+            // Resizing can lag behind the configuration change; retry shortly instead of
+            // re-fitting against a 0x0 view.
+            if (rotationRetries < 2) {
+                rotationRetries++;
+                Log.w(TAG, "correctAfterRotation: canvas has no size yet, retry " + rotationRetries);
+                handler.postDelayed(rotationCorrector, 500);
+            } else {
+                Log.w(TAG, "correctAfterRotation: giving up, canvas has no size");
+            }
+            return;
+        }
+        rotationRetries = 0;
         float oldScale = canvas.canvasZoomer.getZoomFactor();
         int x = canvas.absoluteXPosition;
         int y = canvas.absoluteYPosition;
@@ -298,6 +324,14 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         // Check if we should close immediately due to parent request
         if (getIntent() != null && getIntent().getBooleanExtra("finish_from_parent", false)) {
             Log.d(TAG, "finish_from_parent is true in onCreate, closing immediately");
+            finish();
+            return;
+        }
+
+        // A bring-to-front intent only makes sense for an existing instance; without one there is
+        // no session left to show, so do not fall through to the connection setup screen.
+        if (getIntent() != null && ACTION_BRING_TO_FRONT.equals(getIntent().getAction())) {
+            Log.w(TAG, "onCreate: bring-to-front but no live session, finishing");
             finish();
             return;
         }
@@ -830,6 +864,14 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         super.onNewIntent(intent);
         Log.d(TAG, "onNewIntent called with intent=" + intent);
 
+        // Coming back from the session notification: never compare connections here, just keep
+        // the running session.
+        if (intent != null && ACTION_BRING_TO_FRONT.equals(intent.getAction())) {
+            Log.d(TAG, "onNewIntent: bring-to-front only, keeping current session");
+            setIntent(intent);
+            return;
+        }
+
         if (intent.getBooleanExtra("finish_from_parent", false)) {
             Log.d(TAG, "finish_from_parent is true, closing activity");
             finish();
@@ -901,6 +943,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
      */
     void setModes() {
         Log.d(TAG, "setModes");
+        migrateInputModeIfNeeded();
         setInputHandler(getInputHandlerByName(connection.getInputMode()));
         AbstractScaling.getByScaleType(connection.getScaleMode()).setScaleTypeForActivity(this);
         initializeExtraKeysView();
@@ -918,6 +961,16 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         canvas.setDrawingCacheEnabled(false);
 
         SamsungDexUtils.INSTANCE.dexMetaKeyCapture(this);
+
+        // Keep the process alive when the user switches apps so the SPICE socket is not frozen.
+        try {
+            Intent serviceIntent = new Intent(this, SpiceSessionService.class);
+            serviceIntent.putExtra(SpiceSessionService.EXTRA_CANVAS_TASK_ID, getTaskId());
+            startForegroundService(serviceIntent);
+            Log.i(TAG, "Started SpiceSessionService for task " + getTaskId());
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not start SpiceSessionService: " + Log.getStackTraceString(t));
+        }
     }
 
     /*
@@ -976,12 +1029,16 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        Log.i(TAG, "onConfigurationChanged: orientation=" + newConfig.orientation
+                + ", canvas=" + (canvas == null ? "null" : canvas.getWidth() + "x" + canvas.getHeight()));
         controlImmersive();
         try {
             setExtraKeysVisibility(View.GONE, false);
             handler.postDelayed(rotationCorrector, 300);
         } catch (NullPointerException e) {
             Log.d(TAG, "Ignoring NullPointerException during onConfigurationChanged");
+        } catch (Throwable t) {
+            Log.e(TAG, "Ignoring exception during onConfigurationChanged: " + Log.getStackTraceString(t));
         }
     }
 
@@ -1076,10 +1133,12 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             toolbarMover = new OnTouchViewMover(toolbar, handler, toolbarPositionSaver, actionBarHider, hideToolbarDelay);
             ImageButton moveButton = new ImageButton(this);
 
-            moveButton.setBackgroundResource(R.drawable.ic_all_out_gray_36dp);
+            moveButton.setBackgroundResource(R.drawable.ic_toolbar_drag_36dp);
             MenuItem moveToolbar = menu.findItem(R.id.moveToolbar);
             moveToolbar.setActionView(moveButton);
             moveButton.setOnTouchListener(toolbarMover);
+            moveButton.setOnClickListener(v -> Toast.makeText(this, R.string.drag_toolbar_hint,
+                    Toast.LENGTH_SHORT).show());
 
             // Set up scroll wheel button
             MenuItem scrollWheelItem = menu.findItem(R.id.actionScrollWheel);
@@ -1212,7 +1271,8 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             selectColorModel();
             return true;
             // Following sets one of the scaling options
-        } else if (itemId == R.id.itemZoomable || itemId == R.id.itemOneToOne || itemId == R.id.itemFitToScreen) {
+        } else if (itemId == R.id.itemZoomable || itemId == R.id.itemOneToOne
+                || itemId == R.id.itemFitToScreen || itemId == R.id.itemFillScreen) {
             AbstractScaling.getById(item.getItemId()).setScaleTypeForActivity(this);
             item.setChecked(true);
             showPanningState(false);
@@ -1250,6 +1310,23 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         } else if (itemId == R.id.itemHelpInputMode) {
             showDialog(R.id.itemHelpInputMode);
             return true;
+        } else if (itemId == R.id.itemDisplay) {
+            showDisplayMenu();
+            return true;
+        } else if (itemId == MENU_ID_ORIENTATION_LANDSCAPE) {
+            // USER_LANDSCAPE keeps the activity landscape without forcing a sensor re-evaluation,
+            // which on some launchers triggers an extra configuration change.
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
+            return true;
+        } else if (itemId == MENU_ID_ORIENTATION_PORTRAIT) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
+            return true;
+        } else if (itemId == MENU_ID_ORIENTATION_AUTO) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+            return true;
+        } else if (itemId == R.id.itemResolutionMatchScreen) {
+            showResolutionDialog();
+            return true;
         } else {
             boolean inputModeSet = setInputMode(item.getItemId());
             item.setChecked(inputModeSet);
@@ -1286,6 +1363,25 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         return false;
     }
 
+    /**
+     * One-time migration: connections created before the touchpad default existed still carry the
+     * old default ("direct, swipe pan"). Flip them to the simulated touchpad once.
+     */
+    private void migrateInputModeIfNeeded() {
+        final String key = "inputModeTouchpadDefaultMigrated";
+        if (Utils.querySharedPreferenceBoolean(this, key, false)) {
+            return;
+        }
+        if (TouchInputHandlerDirectSwipePan.ID.equals(connection.getInputMode())) {
+            Log.i(TAG, "Migrating input mode from direct swipe pan to touchpad");
+            connection.setInputMode(TouchInputHandlerTouchpad.ID);
+            connection.setFollowMouse(true);
+            connection.setFollowPan(true);
+            connection.save(this);
+        }
+        Utils.setSharedPreferenceBoolean(this, key, true);
+    }
+
     private void setInputHandler(TouchInputHandler input) {
         touchInputHandler = input;
         inputListener = new RemoteClientsInputListener(
@@ -1315,6 +1411,11 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     protected void onDestroy() {
         super.onDestroy();
         Log.i(TAG, "onDestroy called. taskId=" + getTaskId() + ", isFinishing=" + isFinishing());
+        try {
+            stopService(new Intent(this, SpiceSessionService.class));
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not stop SpiceSessionService: " + Log.getStackTraceString(t));
+        }
         // 执行关闭连接操作，避免阻塞主线程导致 ANR
         // SpiceCommunicator.close() 包含 native 调用 SpiceClientDisconnect()
         // 这会阻塞主线程导致 onDestroy ANR
@@ -1438,6 +1539,135 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         handler.postAtTime(actionBarShower, SystemClock.uptimeMillis() + 50);
         handler.removeCallbacks(actionBarHider);
         handler.postAtTime(actionBarHider, SystemClock.uptimeMillis() + hideToolbarDelay);
+    }
+
+    /**
+     * Opens the display menu: screen orientation and scaling. Anchored to the toolbar.
+     */
+    private void showDisplayMenu() {
+        PopupMenu popup = new PopupMenu(this, toolbar);
+        Menu menu = popup.getMenu();
+        menu.add(Menu.NONE, MENU_ID_ORIENTATION_LANDSCAPE, 0, R.string.orientation_landscape);
+        menu.add(Menu.NONE, MENU_ID_ORIENTATION_PORTRAIT, 1, R.string.orientation_portrait);
+        menu.add(Menu.NONE, MENU_ID_ORIENTATION_AUTO, 2, R.string.orientation_auto);
+        menu.add(Menu.NONE, R.id.itemFitToScreen, 3, R.string.fit_to_screen);
+        menu.add(Menu.NONE, R.id.itemFillScreen, 4, R.string.fill_to_screen);
+        menu.add(Menu.NONE, R.id.itemOneToOne, 5, R.string.one_to_one);
+        menu.add(Menu.NONE, R.id.itemResolutionMatchScreen, 6, R.string.resolution_title);
+        popup.setOnMenuItemClickListener(this::onOptionsItemSelected);
+        popup.show();
+        showActionBar();
+    }
+
+    /**
+     * Asks the guest agent to switch the remote desktop to the resolution that matches the
+     * current view. Only effective when spice-vdagent runs in the guest.
+     */
+    private void requestRemoteResolution() {
+        requestRemoteResolution(canvas.getWidth(), canvas.getHeight());
+    }
+
+    private void requestRemoteResolution(int width, int height) {
+        Log.i(TAG, "requestRemoteResolution: " + width + "x" + height);
+        try {
+            RfbConnectable rfb = remoteConnection.getRfbConn();
+            if (rfb instanceof SpiceCommunicator) {
+                ((SpiceCommunicator) rfb).requestSpecificResolution(width, height);
+                canvas.displayOnScreenMessageShortDuration(R.string.resolution_match_requested);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "requestRemoteResolution failed: " + Log.getStackTraceString(t));
+        }
+    }
+
+    /**
+     * Lets the user pick a remote resolution: match the current view, a preset, or any custom
+     * size. Sent to the guest agent over the SPICE main channel.
+     */
+    private void showResolutionDialog() {
+        final String[] labels = {
+                getString(R.string.resolution_match_screen),
+                "1920 × 1080",
+                "2560 × 1440",
+                "1600 × 900",
+                "1280 × 720",
+                "1024 × 768",
+                getString(R.string.resolution_custom)
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.resolution_title)
+                .setItems(labels, (dialog, which) -> {
+                    switch (which) {
+                        case 0:
+                            requestRemoteResolution();
+                            break;
+                        case 1:
+                            requestRemoteResolution(1920, 1080);
+                            break;
+                        case 2:
+                            requestRemoteResolution(2560, 1440);
+                            break;
+                        case 3:
+                            requestRemoteResolution(1600, 900);
+                            break;
+                        case 4:
+                            requestRemoteResolution(1280, 720);
+                            break;
+                        case 5:
+                            requestRemoteResolution(1024, 768);
+                            break;
+                        default:
+                            showCustomResolutionDialog();
+                            break;
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showCustomResolutionDialog() {
+        float density = getResources().getDisplayMetrics().density;
+        int padding = (int) (20 * density);
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(padding, padding / 2, padding, 0);
+
+        EditText widthField = new EditText(this);
+        widthField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        widthField.setHint(R.string.resolution_width_hint);
+        widthField.setText(String.valueOf(canvas.getWidth()));
+
+        EditText heightField = new EditText(this);
+        heightField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        heightField.setHint(R.string.resolution_height_hint);
+        heightField.setText(String.valueOf(canvas.getHeight()));
+
+        layout.addView(widthField);
+        layout.addView(heightField);
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.resolution_custom)
+                .setView(layout)
+                .setPositiveButton(R.string.resolution_apply, (dialog, which) -> {
+                    int width = parseDimension(widthField.getText().toString());
+                    int height = parseDimension(heightField.getText().toString());
+                    if (width < 320 || height < 240 || width > 7680 || height > 4320) {
+                        Toast.makeText(this, R.string.resolution_invalid, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    requestRemoteResolution(width, height);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private static int parseDimension(String text) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     public void showKeyboardIcon() {

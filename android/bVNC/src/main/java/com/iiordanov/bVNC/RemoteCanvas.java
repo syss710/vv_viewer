@@ -36,6 +36,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.RectF;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.DisplayMetrics;
@@ -60,6 +61,7 @@ import com.undatech.remoteClientUi.R;
 
 public class RemoteCanvas extends AppCompatImageView implements Viewable {
     private final static String TAG = "RemoteCanvas";
+    private static final long INFLATE_WAIT_TIMEOUT_MS = 3000;
 
     public AbstractScaling canvasZoomer;
 
@@ -970,11 +972,22 @@ public class RemoteCanvas extends AppCompatImageView implements Viewable {
      */
     public void waitUntilInflated() {
         synchronized (this) {
+            // Bounded wait: this runs on the UI thread from places such as correctAfterRotation(),
+            // where an unbounded wait() on a transient 0x0 size would freeze the whole app.
+            long deadline = SystemClock.uptimeMillis() + INFLATE_WAIT_TIMEOUT_MS;
             while (getWidth() == 0 || getHeight() == 0) {
+                long remaining = deadline - SystemClock.uptimeMillis();
+                if (remaining <= 0) {
+                    Log.w(TAG, "waitUntilInflated: timed out, view size is still "
+                            + getWidth() + "x" + getHeight());
+                    return;
+                }
                 try {
-                    this.wait();
+                    this.wait(remaining);
                 } catch (InterruptedException e) {
                     Log.e(TAG, Log.getStackTraceString(e));
+                    Thread.currentThread().interrupt();
+                    return;
                 }
             }
         }

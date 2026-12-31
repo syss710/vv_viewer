@@ -694,6 +694,24 @@ When you add or edit a connection, you will see a connection configuration page.
     <string name="scaling">Scaling</string>
     <string name="scaling_zoomable">Zoomable</string>
 
+    <string name="display">Display</string>
+    <string name="drag_toolbar_hint">Hold and drag to move the toolbar</string>
+    <string name="orientation_landscape">Force Landscape</string>
+    <string name="orientation_portrait">Force Portrait</string>
+    <string name="orientation_auto">Follow System Rotation</string>
+    <string name="fill_to_screen">Fill Screen (crop)</string>
+    <string name="resolution_match_screen">Resolution: Match Screen</string>
+    <string name="resolution_match_requested">Requested matching resolution</string>
+    <string name="resolution_title">Resolution</string>
+    <string name="resolution_custom">Custom resolution…</string>
+    <string name="resolution_width_hint">Width (px)</string>
+    <string name="resolution_height_hint">Height (px)</string>
+    <string name="resolution_apply">Apply</string>
+    <string name="resolution_invalid">Enter a width between 320-7680 and a height between 240-4320</string>
+    <string name="spice_service_channel">SPICE session</string>
+    <string name="spice_service_title">SPICE session active</string>
+    <string name="spice_service_text">Tap to return; use Disconnect to end the session</string>
+
     <!-- Send selected metakey -->
     <string name="send_button">Send</string>
     <string name="send_key_again">Send Key Again</string>
