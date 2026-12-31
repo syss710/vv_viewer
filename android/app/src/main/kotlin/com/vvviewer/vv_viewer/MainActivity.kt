@@ -180,10 +180,19 @@ class MainActivity : FlutterActivity() {
         // If a SPICE session is still active in its own task, bring the canvas back instead of
         // leaving the user on the Flutter home screen (which would look like a disconnect).
         if (com.iiordanov.bVNC.SpiceSessionService.isRunning) {
-            Log.d(TAG, "Active SPICE session, returning to RemoteCanvasActivity")
-            startActivity(Intent(this, com.iiordanov.bVNC.RemoteCanvasActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
+            // Move the existing task to front; starting a bare Intent would hit
+            // RemoteCanvasActivity.onNewIntent with no connection data and tear down the session.
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val canvasTask = am.appTasks.firstOrNull { task ->
+                task.taskInfo.baseActivity?.className ==
+                    com.iiordanov.bVNC.RemoteCanvasActivity::class.java.name
+            }
+            if (canvasTask != null) {
+                Log.d(TAG, "Active SPICE session, bringing canvas task to front")
+                canvasTask.moveToFront()
+            } else {
+                Log.w(TAG, "Active SPICE session but canvas task not found")
+            }
         }
     }
 
