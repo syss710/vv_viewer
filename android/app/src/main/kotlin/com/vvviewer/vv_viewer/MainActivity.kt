@@ -206,7 +206,9 @@ class MainActivity : FlutterActivity() {
             startActivity(
                 Intent(this, com.iiordanov.bVNC.RemoteCanvasActivity::class.java).apply {
                     action = com.iiordanov.bVNC.RemoteCanvasActivity.ACTION_BRING_TO_FRONT
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    // No NEW_TASK: the canvas shares this task, so SINGLE_TOP reuses the running
+                    // instance (and clears MainActivity above it) instead of creating a new one.
+                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
             )
         }

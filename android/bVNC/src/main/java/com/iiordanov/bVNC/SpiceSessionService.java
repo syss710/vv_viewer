@@ -106,12 +106,17 @@ public class SpiceSessionService extends Service {
     }
 
     private Notification buildNotification() {
-        // A dedicated action makes the system reuse the existing RemoteCanvasActivity instance
-        // (NEW_TASK brings its task forward and delivers onNewIntent) without re-sending any
-        // connection data, which would look like a different connection and close the session.
-        Intent launch = new Intent(this, RemoteCanvasActivity.class);
-        launch.setAction(RemoteCanvasActivity.ACTION_BRING_TO_FRONT);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // MIUI normalises every task affinity, so a NEW_TASK launch of RemoteCanvasActivity can
+        // pick a stale task and start a fresh (connection-less) instance. Going through the
+        // launcher activity instead lets MainActivity forward a bring-to-front to the *running*
+        // canvas, which is the path that is verified to work from the app icon.
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        } else {
+            launch = new Intent(this, SpiceSessionService.class);
+            launch.setAction(ACTION_BRING_CANVAS_TO_FRONT);
+        }
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, launch, pendingFlags);
