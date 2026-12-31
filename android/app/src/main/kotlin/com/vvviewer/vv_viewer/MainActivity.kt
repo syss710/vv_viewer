@@ -268,8 +268,9 @@ class MainActivity : FlutterActivity() {
             }
 
             if (isSameConnection) {
-                // 同一连接：使用 CLEAR_TOP 唤醒现有 Activity
-                Log.d(TAG, "Same connection, using CLEAR_TOP to bring to front")
+                // Same connection: re-open with NEW_TASK only. CLEAR_TOP would make the system
+                // reuse MainActivity's task, which then destroys the canvas on app relaunch.
+                Log.d(TAG, "Same connection, reopening canvas with NEW_TASK")
                 try {
                     val newIntent = Intent(Intent.ACTION_VIEW).apply {
                         setClass(this@MainActivity, com.iiordanov.bVNC.RemoteCanvasActivity::class.java)
@@ -277,7 +278,6 @@ class MainActivity : FlutterActivity() {
                         putExtra("vv_file_path", realPath)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     }
                     applicationContext.startActivity(newIntent)
                     Log.d(TAG, "Started RemoteCanvasActivity with CLEAR_TOP for same connection")
@@ -357,7 +357,8 @@ class MainActivity : FlutterActivity() {
                 // 直接将 spice+ URL 传递给 RemoteCanvasActivity
                 // 使用 urlHash 作为 vv_file_path 以便在 onNewIntent 中正确比较
                 if (isSameConnection) {
-                    // 同一连接：使用 CLEAR_TOP 唤醒现有 Activity
+                    // Same connection: never use CLEAR_TOP here, it pins the canvas to the
+                    // MainActivity task and the session dies on app relaunch.
                     try {
                         val newIntent = Intent(Intent.ACTION_VIEW).apply {
                             setClass(this@MainActivity, com.iiordanov.bVNC.RemoteCanvasActivity::class.java)
@@ -366,7 +367,6 @@ class MainActivity : FlutterActivity() {
                             putExtra("pve_url", uriString) // 保留原始 PVE URL
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         }
                         applicationContext.startActivity(newIntent)
                         Log.d(TAG, "Started RemoteCanvasActivity with CLEAR_TOP for same PVE connection")
