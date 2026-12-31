@@ -5,6 +5,7 @@ import '../models/vv_connection.dart';
 import '../parsers/vv_parser.dart';
 import '../providers.dart';
 import '../services/app_logger.dart';
+import '../services/pve_credential_service.dart';
 import '../services/pve_spice_service.dart';
 import 'embedded_spice_screen.dart';
 
@@ -46,6 +47,22 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
   void initState() {
     super.initState();
     _prefillFromConnection();
+    _loadSavedPassword();
+  }
+
+  /// Identity of this PVE target, used to store/restore its API password.
+  String get _credentialKey => PveCredentialService.keyFor(
+        host: _hostController.text,
+        username: _userController.text,
+        node: _nodeController.text,
+        vmid: int.tryParse(_vmidController.text.trim()) ?? 0,
+      );
+
+  Future<void> _loadSavedPassword() async {
+    if (_passwordController.text.isNotEmpty) return;
+    final saved = await PveCredentialService.load(_credentialKey);
+    if (!mounted || saved == null) return;
+    setState(() => _passwordController.text = saved);
   }
 
   void _prefillFromConnection() {
@@ -120,6 +137,10 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
       } catch (e) {
         AppLogger.warn(LogTags.pve, 'failed to save history: $e');
       }
+
+      // Remember the API password (encrypted with an Android Keystore key) so the next
+      // connection from history needs only a single tap.
+      await PveCredentialService.save(_credentialKey, _passwordController.text);
 
       if (!mounted) return;
       await Navigator.push(

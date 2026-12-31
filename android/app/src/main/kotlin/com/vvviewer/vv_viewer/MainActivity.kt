@@ -135,6 +135,25 @@ class MainActivity : FlutterActivity() {
                     val uri = getIntent()?.data
                     result.success(uri?.toString())
                 }
+                "savePvePassword" -> {
+                    val key = call.argument<String>("key")
+                    val password = call.argument<String>("password")
+                    if (key != null && password != null) {
+                        PveCredentialStore.save(this, key, password)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "loadPvePassword" -> {
+                    val key = call.argument<String>("key")
+                    result.success(key?.let { PveCredentialStore.load(this, it) })
+                }
+                "deletePvePassword" -> {
+                    val key = call.argument<String>("key")
+                    if (key != null) PveCredentialStore.delete(this, key)
+                    result.success(true)
+                }
                 "resetConnectionState" -> {
                     // 重置连接状态（连接关闭时调用）
                     resetConnectionState()
