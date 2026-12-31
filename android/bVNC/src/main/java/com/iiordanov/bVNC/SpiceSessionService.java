@@ -106,11 +106,15 @@ public class SpiceSessionService extends Service {
     }
 
     private Notification buildNotification() {
-        Intent launch = new Intent(this, SpiceSessionService.class);
-        launch.setAction(ACTION_BRING_CANVAS_TO_FRONT);
+        // A dedicated action makes the system reuse the existing RemoteCanvasActivity instance
+        // (NEW_TASK brings its task forward and delivers onNewIntent) without re-sending any
+        // connection data, which would look like a different connection and close the session.
+        Intent launch = new Intent(this, RemoteCanvasActivity.class);
+        launch.setAction(RemoteCanvasActivity.ACTION_BRING_TO_FRONT);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pendingIntent = PendingIntent.getService(this, 0, launch, pendingFlags);
+        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, launch, pendingFlags);
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle(getString(R.string.spice_service_title))

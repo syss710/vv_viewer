@@ -133,6 +133,8 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     private static final int MENU_ID_ORIENTATION_LANDSCAPE = 4101;
     private static final int MENU_ID_ORIENTATION_PORTRAIT = 4102;
     private static final int MENU_ID_ORIENTATION_AUTO = 4103;
+    /** Intent action used by the foreground-service notification to bring this canvas forward. */
+    public static final String ACTION_BRING_TO_FRONT = "com.vvviewer.vv_viewer.action.BRING_TO_FRONT";
     /** Bounded retries for re-fitting the canvas after a rotation. */
     private int rotationRetries = 0;
 
@@ -853,6 +855,14 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         Log.d(TAG, "onNewIntent called with intent=" + intent);
+
+        // Coming back from the session notification: never compare connections here, just keep
+        // the running session.
+        if (intent != null && ACTION_BRING_TO_FRONT.equals(intent.getAction())) {
+            Log.d(TAG, "onNewIntent: bring-to-front only, keeping current session");
+            setIntent(intent);
+            return;
+        }
 
         if (intent.getBooleanExtra("finish_from_parent", false)) {
             Log.d(TAG, "finish_from_parent is true, closing activity");
