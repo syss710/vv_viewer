@@ -20,17 +20,17 @@ void main() {
     group('PVE 连接身份去重', () {
       const pveA = VVConnection(
         type: ConnectionType.spice,
-        host: 'pvespiceproxy:687ea156:107:pve:61000::'
+        host: 'pvespiceproxy:687ea156:42:node1:61000::'
             'fedcba9876543210fedcba9876543210fedcba98',
         tlsPort: 61000,
-        title: 'VM 107',
+        title: 'VM 42',
       );
       const pveB = VVConnection(
         type: ConnectionType.spice,
-        host: 'pvespiceproxy:687eb000:107:pve:61000::'
+        host: 'pvespiceproxy:687eb000:42:node1:61000::'
             '1111111111111111111111111111111111111111',
         tlsPort: 61000,
-        title: 'VM 107',
+        title: 'VM 42',
       );
 
       test('同一个 VM 的不同票据算同一个连接', () {
@@ -38,7 +38,7 @@ void main() {
           StorageService.identityKey(pveA),
           StorageService.identityKey(pveB),
         );
-        expect(StorageService.identityKey(pveA), 'pve:pve:107');
+        expect(StorageService.identityKey(pveA), 'pve:node1:42');
       });
 
       test('普通主机按 host/port 区分', () {

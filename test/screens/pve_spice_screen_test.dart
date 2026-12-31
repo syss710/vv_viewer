@@ -8,11 +8,11 @@ import 'package:vv_viewer/screens/pve_spice_screen.dart';
 
 const _pveConnection = VVConnection(
   type: ConnectionType.spice,
-  host: 'pvespiceproxy:687ea156:107:pve:61000::'
+  host: 'pvespiceproxy:687ea156:42:node1:61000::'
       'fedcba9876543210fedcba9876543210fedcba98',
   tlsPort: 61000,
   proxy: 'http://192.168.1.10:3128',
-  title: 'VM 107 - win10-Streamline07',
+  title: 'VM 42 - win10-demo',
 );
 
 Future<void> _pump(WidgetTester tester, {VVConnection? connection}) async {

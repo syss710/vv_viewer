@@ -50,11 +50,11 @@ const _spiceConnection = VVConnection(
 
 const _pveConnection = VVConnection(
   type: ConnectionType.spice,
-  host: 'pvespiceproxy:687ea156:107:pve:61000::'
+  host: 'pvespiceproxy:687ea156:42:node1:61000::'
       'fedcba9876543210fedcba9876543210fedcba98',
   tlsPort: 61000,
   proxy: 'http://192.168.1.10:3128',
-  title: 'VM 107 - win10',
+  title: 'VM 42 - win10',
 );
 
 Future<_RecordingStorage> _pumpHome(

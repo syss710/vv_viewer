@@ -13,13 +13,13 @@ void main() {
     test('解析 PVE spiceproxy 票据的 vmid / node / port', () {
       final ts = _hexTimestamp(DateTime.now());
       final host =
-          'pvespiceproxy:$ts:107:pve:61000::0123456789abcdef0123456789abcdef01234567';
+          'pvespiceproxy:$ts:42:node1:61000::0123456789abcdef0123456789abcdef01234567';
 
       final ticket = PveSpiceService.parseTicket(host);
 
       expect(ticket, isNotNull);
-      expect(ticket!.vmid, 107);
-      expect(ticket.node, 'pve');
+      expect(ticket!.vmid, 42);
+      expect(ticket.node, 'node1');
       expect(ticket.port, 61000);
       expect(ticket.raw, host);
       expect(ticket.isExpired, isFalse);
@@ -28,7 +28,7 @@ void main() {
     test('刚签发的票据剩余时间接近 40 秒', () {
       final ts = _hexTimestamp(DateTime.now());
       final ticket = PveSpiceService.parseTicket(
-        'pvespiceproxy:$ts:107:pve:61000::0123456789abcdef0123456789abcdef01234567',
+        'pvespiceproxy:$ts:42:node1:61000::0123456789abcdef0123456789abcdef01234567',
       );
 
       expect(ticket!.remaining.inSeconds, inInclusiveRange(35, 40));
@@ -38,7 +38,7 @@ void main() {
       // 12-30 22:54 生成的那种老文件
       final old = DateTime.now().subtract(const Duration(hours: 26));
       final ticket = PveSpiceService.parseTicket(
-        'pvespiceproxy:${_hexTimestamp(old)}:107:pve:61000::'
+        'pvespiceproxy:${_hexTimestamp(old)}:42:node1:61000::'
         '0123456789abcdef0123456789abcdef01234567',
       );
 
@@ -48,15 +48,15 @@ void main() {
 
     test('旧格式票据（host 不带端口）用 tls-port 兜底', () {
       final ts = _hexTimestamp(DateTime.now());
-      // PVE API 返回的 .vv 里 host 形如 ...:10016:pve::<sig>，端口在外面
+      // PVE API 返回的 .vv 里 host 形如 ...:10016:node1::<sig>，端口在外面
       final ticket = PveSpiceService.parseTicket(
-        'pvespiceproxy:$ts:10016:pve::fedcba9876543210fedcba9876543210fedcba98',
+        'pvespiceproxy:$ts:10016:node1::fedcba9876543210fedcba9876543210fedcba98',
         fallbackPort: 61002,
       );
 
       expect(ticket, isNotNull);
       expect(ticket!.vmid, 10016);
-      expect(ticket.node, 'pve');
+      expect(ticket.node, 'node1');
       expect(ticket.port, 61002);
       expect(ticket.isExpired, isFalse);
     });
@@ -71,7 +71,7 @@ void main() {
     test('签名长度不对时不当成票据', () {
       final ts = _hexTimestamp(DateTime.now());
       expect(
-        PveSpiceService.parseTicket('pvespiceproxy:$ts:107:pve:61000::deadbeef'),
+        PveSpiceService.parseTicket('pvespiceproxy:$ts:42:node1:61000::deadbeef'),
         isNull,
       );
     });
@@ -81,11 +81,11 @@ void main() {
       final connection = VVConnection(
         type: ConnectionType.spice,
         host:
-            'pvespiceproxy:$ts:107:pve:61000::0123456789abcdef0123456789abcdef01234567',
+            'pvespiceproxy:$ts:42:node1:61000::0123456789abcdef0123456789abcdef01234567',
         tlsPort: 61000,
       );
 
-      expect(PveSpiceService.ticketOf(connection)?.vmid, 107);
+      expect(PveSpiceService.ticketOf(connection)?.vmid, 42);
     });
   });
 
@@ -93,7 +93,7 @@ void main() {
     test('data 为键值对象时拼成 .vv（PVE 真实返回格式）', () {
       const body =
           '{"data":{"type":"spice","title":"VM 10016 - debian-spice",'
-          '"host":"pvespiceproxy:687ea156:10016:pve::fedcba9876543210fedcba9876543210fedcba98",'
+          '"host":"pvespiceproxy:687ea156:10016:node1::fedcba9876543210fedcba9876543210fedcba98",'
           '"proxy":"http://192.168.1.10:3128","tls-port":61002,"delete-this-file":1}}';
 
       final vv = PveSpiceService.extractVvFromResponse(body);
