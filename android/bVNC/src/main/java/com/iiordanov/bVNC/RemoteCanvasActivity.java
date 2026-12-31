@@ -946,8 +946,10 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
 
         // Keep the process alive when the user switches apps so the SPICE socket is not frozen.
         try {
-            startForegroundService(new Intent(this, SpiceSessionService.class));
-            Log.i(TAG, "Started SpiceSessionService");
+            Intent serviceIntent = new Intent(this, SpiceSessionService.class);
+            serviceIntent.putExtra(SpiceSessionService.EXTRA_CANVAS_TASK_ID, getTaskId());
+            startForegroundService(serviceIntent);
+            Log.i(TAG, "Started SpiceSessionService for task " + getTaskId());
         } catch (Throwable t) {
             Log.w(TAG, "Could not start SpiceSessionService: " + Log.getStackTraceString(t));
         }

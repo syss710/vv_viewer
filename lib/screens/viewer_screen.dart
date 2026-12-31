@@ -32,6 +32,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     super.initState();
     _checkAspiceInstallation();
     _saveToHistory();
+    // PVE connections can only be opened with a freshly fetched ticket, so go straight to the
+    // connection screen instead of leaving the user on an informational page.
+    if (_ticket != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openPveRefresh();
+      });
+    }
   }
 
   @override
