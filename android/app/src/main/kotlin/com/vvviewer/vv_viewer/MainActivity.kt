@@ -287,7 +287,7 @@ class MainActivity : FlutterActivity() {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     }
-                    startActivity(newIntent)
+                    applicationContext.startActivity(newIntent)
                     Log.d(TAG, "Started RemoteCanvasActivity with CLEAR_TOP for same connection")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -304,7 +304,7 @@ class MainActivity : FlutterActivity() {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    startActivity(newIntent)
+                    applicationContext.startActivity(newIntent)
                     Log.d(TAG, "Started RemoteCanvasActivity with NEW_TASK")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -376,7 +376,7 @@ class MainActivity : FlutterActivity() {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         }
-                        startActivity(newIntent)
+                        applicationContext.startActivity(newIntent)
                         Log.d(TAG, "Started RemoteCanvasActivity with CLEAR_TOP for same PVE connection")
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -392,7 +392,7 @@ class MainActivity : FlutterActivity() {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(newIntent)
+                        applicationContext.startActivity(newIntent)
                         Log.d(TAG, "Started RemoteCanvasActivity with NEW_TASK for PVE connection")
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
@@ -510,7 +510,7 @@ class MainActivity : FlutterActivity() {
             }
 
             try {
-                startActivity(intent)
+                applicationContext.startActivity(intent)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start RemoteCanvasActivity: ${e.message}")
             }
