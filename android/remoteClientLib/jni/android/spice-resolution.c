@@ -56,7 +56,10 @@ static void *find_main_channel(void) {
     }
 
     void *session = NULL;
-    g_object_get(display, "session", &session, NULL);
+    /* The property is named "spice-session" on the SpiceChannel subclasses. */
+    g_object_get(display, "spice-session", &session, NULL);
+    if (!session)
+        g_object_get(display, "session", &session, NULL);
     if (!session) {
         LOGE("display has no session yet");
         return NULL;

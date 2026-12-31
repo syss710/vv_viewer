@@ -66,6 +66,7 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.Toast;
+import android.widget.EditText;
 
 import androidx.viewpager.widget.ViewPager;
 
@@ -1296,7 +1297,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
             return true;
         } else if (itemId == R.id.itemResolutionMatchScreen) {
-            requestRemoteResolution();
+            showResolutionDialog();
             return true;
         } else {
             boolean inputModeSet = setInputMode(item.getItemId());
@@ -1519,7 +1520,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         menu.add(Menu.NONE, R.id.itemFitToScreen, 3, R.string.fit_to_screen);
         menu.add(Menu.NONE, R.id.itemFillScreen, 4, R.string.fill_to_screen);
         menu.add(Menu.NONE, R.id.itemOneToOne, 5, R.string.one_to_one);
-        menu.add(Menu.NONE, R.id.itemResolutionMatchScreen, 6, R.string.resolution_match_screen);
+        menu.add(Menu.NONE, R.id.itemResolutionMatchScreen, 6, R.string.resolution_title);
         popup.setOnMenuItemClickListener(this::onOptionsItemSelected);
         popup.show();
         showActionBar();
@@ -1530,8 +1531,10 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
      * current view. Only effective when spice-vdagent runs in the guest.
      */
     private void requestRemoteResolution() {
-        int width = canvas.getDesiredWidth();
-        int height = canvas.getDesiredHeight();
+        requestRemoteResolution(canvas.getWidth(), canvas.getHeight());
+    }
+
+    private void requestRemoteResolution(int width, int height) {
         Log.i(TAG, "requestRemoteResolution: " + width + "x" + height);
         try {
             RfbConnectable rfb = remoteConnection.getRfbConn();
@@ -1541,6 +1544,96 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             }
         } catch (Throwable t) {
             Log.e(TAG, "requestRemoteResolution failed: " + Log.getStackTraceString(t));
+        }
+    }
+
+    /**
+     * Lets the user pick a remote resolution: match the current view, a preset, or any custom
+     * size. Sent to the guest agent over the SPICE main channel.
+     */
+    private void showResolutionDialog() {
+        final String[] labels = {
+                getString(R.string.resolution_match_screen),
+                "1920 × 1080",
+                "2560 × 1440",
+                "1600 × 900",
+                "1280 × 720",
+                "1024 × 768",
+                getString(R.string.resolution_custom)
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.resolution_title)
+                .setItems(labels, (dialog, which) -> {
+                    switch (which) {
+                        case 0:
+                            requestRemoteResolution();
+                            break;
+                        case 1:
+                            requestRemoteResolution(1920, 1080);
+                            break;
+                        case 2:
+                            requestRemoteResolution(2560, 1440);
+                            break;
+                        case 3:
+                            requestRemoteResolution(1600, 900);
+                            break;
+                        case 4:
+                            requestRemoteResolution(1280, 720);
+                            break;
+                        case 5:
+                            requestRemoteResolution(1024, 768);
+                            break;
+                        default:
+                            showCustomResolutionDialog();
+                            break;
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showCustomResolutionDialog() {
+        float density = getResources().getDisplayMetrics().density;
+        int padding = (int) (20 * density);
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(padding, padding / 2, padding, 0);
+
+        EditText widthField = new EditText(this);
+        widthField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        widthField.setHint(R.string.resolution_width_hint);
+        widthField.setText(String.valueOf(canvas.getWidth()));
+
+        EditText heightField = new EditText(this);
+        heightField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        heightField.setHint(R.string.resolution_height_hint);
+        heightField.setText(String.valueOf(canvas.getHeight()));
+
+        layout.addView(widthField);
+        layout.addView(heightField);
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.resolution_custom)
+                .setView(layout)
+                .setPositiveButton(R.string.resolution_apply, (dialog, which) -> {
+                    int width = parseDimension(widthField.getText().toString());
+                    int height = parseDimension(heightField.getText().toString());
+                    if (width < 320 || height < 240 || width > 7680 || height > 4320) {
+                        Toast.makeText(this, R.string.resolution_invalid, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    requestRemoteResolution(width, height);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private static int parseDimension(String text) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 
