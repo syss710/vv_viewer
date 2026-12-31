@@ -25,7 +25,12 @@
  * (glib/gobject). Declared as opaque pointers: we deliberately avoid pulling in the
  * spice-gtk/glib headers, which are not available in this repository.
  */
-extern void *global_display(void);
+/*
+ * In libspice.so this is an 8-byte OBJECT (a SpiceDisplay*), while the cerbero-built
+ * libspiceglue.so exported it as a function. Calling it here would jump into data and
+ * SIGSEGV, so read the variable instead.
+ */
+extern void *global_display;
 extern void *spice_session_get_channels(void *session);
 extern unsigned long spice_main_channel_get_type(void);
 extern void spice_main_channel_update_display_enabled(void *channel, int id, int enabled, int all);
@@ -44,7 +49,7 @@ typedef struct _GList {
 
 /* Finds the SpiceMainChannel of the active session. Returns NULL when not connected. */
 static void *find_main_channel(void) {
-    void *display = global_display();
+    void *display = global_display;
     if (!display) {
         LOGE("no display object yet");
         return NULL;

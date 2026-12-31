@@ -132,6 +132,8 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     private static final int MENU_ID_ORIENTATION_LANDSCAPE = 4101;
     private static final int MENU_ID_ORIENTATION_PORTRAIT = 4102;
     private static final int MENU_ID_ORIENTATION_AUTO = 4103;
+    /** Bounded retries for re-fitting the canvas after a rotation. */
+    private int rotationRetries = 0;
 
     static {
         inputModeMap = Map.of(
@@ -249,6 +251,19 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             Log.d(TAG, "correctAfterRotation: canvasZoomer is null, returning");
             return;
         }
+        if (canvas.getWidth() == 0 || canvas.getHeight() == 0) {
+            // Resizing can lag behind the configuration change; retry shortly instead of
+            // re-fitting against a 0x0 view.
+            if (rotationRetries < 2) {
+                rotationRetries++;
+                Log.w(TAG, "correctAfterRotation: canvas has no size yet, retry " + rotationRetries);
+                handler.postDelayed(rotationCorrector, 500);
+            } else {
+                Log.w(TAG, "correctAfterRotation: giving up, canvas has no size");
+            }
+            return;
+        }
+        rotationRetries = 0;
         float oldScale = canvas.canvasZoomer.getZoomFactor();
         int x = canvas.absoluteXPosition;
         int y = canvas.absoluteYPosition;
@@ -985,12 +1000,16 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        Log.i(TAG, "onConfigurationChanged: orientation=" + newConfig.orientation
+                + ", canvas=" + (canvas == null ? "null" : canvas.getWidth() + "x" + canvas.getHeight()));
         controlImmersive();
         try {
             setExtraKeysVisibility(View.GONE, false);
             handler.postDelayed(rotationCorrector, 300);
         } catch (NullPointerException e) {
             Log.d(TAG, "Ignoring NullPointerException during onConfigurationChanged");
+        } catch (Throwable t) {
+            Log.e(TAG, "Ignoring exception during onConfigurationChanged: " + Log.getStackTraceString(t));
         }
     }
 
@@ -1266,10 +1285,12 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             showDisplayMenu();
             return true;
         } else if (itemId == MENU_ID_ORIENTATION_LANDSCAPE) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            // USER_LANDSCAPE keeps the activity landscape without forcing a sensor re-evaluation,
+            // which on some launchers triggers an extra configuration change.
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
             return true;
         } else if (itemId == MENU_ID_ORIENTATION_PORTRAIT) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
             return true;
         } else if (itemId == MENU_ID_ORIENTATION_AUTO) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
