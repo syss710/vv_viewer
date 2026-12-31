@@ -595,6 +595,7 @@ aRDP对应预定的功能：
     <string name="scaling">缩放</string>
     <string name="scaling_zoomable">可缩放</string>
     <string name="display">显示</string>
+    <string name="drag_toolbar_hint">按住拖动可移动工具栏</string>
     <string name="orientation_landscape">强制横屏</string>
     <string name="orientation_portrait">强制竖屏</string>
     <string name="orientation_auto">跟随系统旋转</string>

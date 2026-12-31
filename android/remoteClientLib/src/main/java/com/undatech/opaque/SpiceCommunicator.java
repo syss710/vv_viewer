@@ -140,6 +140,8 @@ public class SpiceCommunicator extends RfbConnectable {
     /** Match the remote resolution to the local screen automatically after connecting. */
     private boolean autoMatchResolution = true;
     private int autoMatchAttempts = 0;
+    /** Auto matching runs once per connection; rotations and guest changes come later. */
+    private boolean autoMatchDone = false;
     private final boolean usbEnabled;
     private Context savedContext;
 
@@ -626,7 +628,8 @@ public class SpiceCommunicator extends RfbConnectable {
             }, INITIAL_REQUEST_RESOLUTION_DELAY);
         }
 
-        if (autoMatchResolution) {
+        if (autoMatchResolution && !autoMatchDone) {
+            autoMatchDone = true;
             handler.postDelayed(this::matchRemoteResolution, INITIAL_REQUEST_RESOLUTION_DELAY);
         }
         usbDeviceManager.getUsbDevicePermissions();

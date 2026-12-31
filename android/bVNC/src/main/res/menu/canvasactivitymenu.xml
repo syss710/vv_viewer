@@ -14,7 +14,7 @@
         android:onClick="extraKeysToggle"
         android:padding="0dp"
         android:title="@string/extra_keys_enable"
-        app:showAsAction="always" />
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/actionShowKeyboard"
@@ -29,6 +29,13 @@
         app:actionViewClass="com.iiordanov.bVNC.input.ScrollWheelButton"
         android:title="@string/scroll_wheel"
         app:showAsAction="always" />
+
+    <item
+        android:id="@+id/itemDisplay"
+        android:icon="@drawable/ic_display_36dp"
+        android:title="@string/display"
+        app:showAsAction="always"
+        />
 
     <item
         android:id="@+id/itemExtraKeys"

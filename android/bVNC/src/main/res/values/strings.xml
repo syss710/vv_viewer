@@ -695,6 +695,7 @@ When you add or edit a connection, you will see a connection configuration page.
     <string name="scaling_zoomable">Zoomable</string>
 
     <string name="display">Display</string>
+    <string name="drag_toolbar_hint">Hold and drag to move the toolbar</string>
     <string name="orientation_landscape">Force Landscape</string>
     <string name="orientation_portrait">Force Portrait</string>
     <string name="orientation_auto">Follow System Rotation</string>

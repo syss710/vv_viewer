@@ -65,6 +65,8 @@ import android.widget.LinearLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ListView;
+import android.widget.Toast;
+
 import androidx.viewpager.widget.ViewPager;
 
 import androidx.annotation.NonNull;
@@ -151,7 +153,6 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     boolean extraKeysHidden = false;
     volatile boolean softKeyboardUp;
     RemoteToolbar toolbar;
-    ImageButton displayMenuButton;
     View rootView;
     ActionBarHider actionBarHider = new ActionBarHider();
     ActionBarShower actionBarShower = new ActionBarShower();
@@ -451,7 +452,6 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         toolbar.getBackground().setAlpha(64);
         toolbar.setLayoutParams(params);
         setSupportActionBar(toolbar);
-        setupDisplayMenuButton();
         showActionBar();
     }
 
@@ -1085,10 +1085,12 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             toolbarMover = new OnTouchViewMover(toolbar, handler, toolbarPositionSaver, actionBarHider, hideToolbarDelay);
             ImageButton moveButton = new ImageButton(this);
 
-            moveButton.setBackgroundResource(R.drawable.ic_all_out_gray_36dp);
+            moveButton.setBackgroundResource(R.drawable.ic_toolbar_drag_36dp);
             MenuItem moveToolbar = menu.findItem(R.id.moveToolbar);
             moveToolbar.setActionView(moveButton);
             moveButton.setOnTouchListener(toolbarMover);
+            moveButton.setOnClickListener(v -> Toast.makeText(this, R.string.drag_toolbar_hint,
+                    Toast.LENGTH_SHORT).show());
 
             // Set up scroll wheel button
             MenuItem scrollWheelItem = menu.findItem(R.id.actionScrollWheel);
@@ -1259,6 +1261,9 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             return true;
         } else if (itemId == R.id.itemHelpInputMode) {
             showDialog(R.id.itemHelpInputMode);
+            return true;
+        } else if (itemId == R.id.itemDisplay) {
+            showDisplayMenu();
             return true;
         } else if (itemId == MENU_ID_ORIENTATION_LANDSCAPE) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -1482,29 +1487,10 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     }
 
     /**
-     * The floating top-right button that opens the display menu (orientation and scaling).
-     * It is intentionally not an action bar item: in portrait the action bar is too narrow and
-     * extra items push the overflow button off screen.
+     * Opens the display menu: screen orientation and scaling. Anchored to the toolbar.
      */
-    private void setupDisplayMenuButton() {
-        displayMenuButton = findViewById(R.id.displayMenuButton);
-        if (displayMenuButton == null) {
-            return;
-        }
-        displayMenuButton.setOnClickListener(v -> showDisplayMenu());
-    }
-
-    private void setDisplayMenuButtonVisible(boolean visible) {
-        if (displayMenuButton != null) {
-            displayMenuButton.setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
-    }
-
     private void showDisplayMenu() {
-        if (displayMenuButton == null) {
-            return;
-        }
-        PopupMenu popup = new PopupMenu(this, displayMenuButton);
+        PopupMenu popup = new PopupMenu(this, toolbar);
         Menu menu = popup.getMenu();
         menu.add(Menu.NONE, MENU_ID_ORIENTATION_LANDSCAPE, 0, R.string.orientation_landscape);
         menu.add(Menu.NONE, MENU_ID_ORIENTATION_PORTRAIT, 1, R.string.orientation_portrait);
@@ -1634,7 +1620,6 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
 
     private class ActionBarHider implements Runnable {
         public void run() {
-            setDisplayMenuButtonVisible(false);
             if (GeneralUtils.isTv(RemoteCanvasActivity.this)) {
                 keyboardIconForAndroidTv.setVisibility(View.GONE);
             } else {
@@ -1658,7 +1643,6 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
                 Log.d(TAG, "ActionBarShower: Showing ActionBar");
                 actionBar.show();
             }
-            setDisplayMenuButtonVisible(true);
         }
     }
 
