@@ -7,12 +7,16 @@
 #
 # 规则来源：04-dev-mgmt §3 G8「新增 ≤250 行；存量 ≤300 行；PR1 起豁免 6 文件，PR3/PR4 归零」
 #
-# PR3（W4.6）已移除 4 行：
-#   lib/screens/viewer_screen.dart        随详情页/会话页拆分删除
-#   lib/screens/home_screen.dart          随 connections_page 重写删除
-#   lib/screens/pve_console_screen.dart   死代码，随 Q2-A 提前删除
-#   lib/screens/console_screen.dart       死代码，随 Q2-A 提前删除
-# 剩 2 行，均待 PR4 归零。
-
-lib/screens/pve_spice_screen.dart         PR4  387 行，随 pve_direct_page 重写删除
-lib/services/pve_spice_service.dart       PR4  350 行，随 pve_api_client + TicketCoordinator 拆分
+# 归零历史：
+#   PR3（W4.6）移除 4 行：
+#     lib/screens/viewer_screen.dart        随详情页/会话页拆分删除
+#     lib/screens/home_screen.dart          随 connections_page 重写删除
+#     lib/screens/pve_console_screen.dart   死代码，随 Q2-A 提前删除
+#     lib/screens/console_screen.dart       死代码，随 Q2-A 提前删除
+#   PR5（W6.3）移除最后 2 行：
+#     lib/screens/pve_spice_screen.dart     随 pve_direct_page 重写删除（PR4）
+#     lib/services/pve_spice_service.dart   随 pve_ticket_api + TicketCoordinator 拆分删除（PR5）
+#
+# **本清单当前为空：存量豁免已全部归零。**
+# 任何文件都不再享有 >300 行的豁免，G8 只按「新增 ≤250 / 存量 ≤300」判。
+# 新增条目须改本文件并说明理由——等于改门禁，评审可见。

@@ -274,4 +274,21 @@ abstract final class Keys {
 
   /// 降级块里的「改用外部 aSPICE」（Q2-A）。
   static const btnUseExternalAspice = 'k_btn_use_external_aspice';
+
+  // ---- PR5：设置弹层骨架（02-ux §4.5，MVP 无入口）----
+  /// 已保存凭据的**计数**（「已保存 N 组密码」）。
+  ///
+  /// 与 [credNone] 互斥：0 组时渲染后者。两者共用同一个 key 会让
+  /// 「确实有凭据」和「一条都没有」在测试里长得一样。
+  static const credCount = 'k_cred_count';
+
+  /// 一组凭据都没有时的占位（不是错误，不给动作）。
+  static const credNone = 'k_cred_none';
+
+  /// 外观分段（系统 / 浅色 / 深色）。MVP 只渲染不生效——
+  /// 设置弹层本身没有入口，这一段是**骨架占位**。
+  static const settingsAppearance = 'k_settings_appearance';
+
+  /// 「数据只存在本机」的存储说明块。
+  static const settingsStorage = 'k_settings_storage';
 }

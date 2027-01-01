@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### PR5：S5 开关与清理 + W7.1 数据层测试（W6.1–W6.3 + W7.1）
+- feat(settings): 设置骨架（W6.1）。`lib/features/settings/`（settings_controller + settings_sheet）：外观分段 / 凭据计数 / 存储说明的占位，**MVP 无入口**（首页不加设置按钮，02-ux §4.5）；凭据计数 key `k_cred_count` / `k_cred_none`；`pve_host_card` 占位恒不渲染（TC-072）
+- feat(switches): 开关接线（W6.2）。**`ticketPreflight` 接线**：`TicketPolicy.launchThreshold(preflight)`（true→15s、false→`safetyMargin` 5s），消费点 `TicketCoordinator.ensureFreshTicket` 与 `TicketStateMachine.bandOf`（新增 preflight 形参贯通 `resolve`）；以函数注入 `TicketCoordinator({bool Function()? preflight})`——不 watch `settingsProvider`，避免设置未就绪触发重建清缓存。**翻转演练**：余 14s/11s/8s 时 true 重取、false 用缓存；余 39s/4s/0s 两端一致（`docs/pr5-gate-drill.md` + `ticket_preflight_switch_test.dart` 9 条）。`nativeHud` 编译期关（`lib/app/app_switches.dart`，`bool.fromEnvironment('NATIVE_HUD', defaultValue: false)`）。读取容错已由 `SettingsStore` 的三态落默认保证
+- test(data): **W7.1 数据层测试对账**（Q1-A：对账 + 补缺口，不重写）。六类全部达成且超台账目标（migration 49/24、naturalKey-repo 53/24、parser 21/18、pve_service 24/14、logger 31/12、storage 拆 3 文件 102/24）；`expect(` 净减 0、`skip` 0。**补 27 条 / 3 个新文件**：`migration_failure_paths_test`（3）、`settings_controller_test`（10）、`ticket_state_machine_test`（14——对账反查出 `TicketStateMachine.resolve` 有两个 `if` 从未执行，其中「`band==expired && failure!=null → TicketFailed`」是 P0 错误出口，定级 P2→**P1**）。报告 `docs/pr5-w71-reconciliation.md`，台账 `docs/pr5-test-ledger.md`
+- docs: **R4 回滚窗口已知限制**（Q2-A）。`docs/pr5-rollback-window.md`：`v2Write=false` 是**停写**（v1 `storage_service` 已删），回滚窗口内旧版 App 的写入不会同步回 v2，回滚即丢——写明触发条件、影响范围与应急步骤
+
+
 #### PR4：S4 票据与表单（W5.1–W5.5）
 - feat(domain): `TicketCoordinator` 票据编排（W5.1）。`domain/services/`：`ticket_coordinator.dart`（`ensureFresh` **inflight 并发去重**——同 id 重复调用复用同一 Future，TC-042 连续两次只打 1 次 PVE；`_cache`；`invalidate`；`watch`）、`ticket_state_machine.dart`（状态规则表纯函数）、`ticket_fetcher.dart`、`ticket_session.dart`（订阅计数与释放编排）、`countdown_policy.dart`、`fresh_ticket.dart`。`domain/ports/pve_api.dart`（login/fetchFreshVv 抽象端口）+ `data/pve/pve_ticket_api_adapter.dart` 实现。**核心约束：`TicketValid/Expiring` 不存 remaining 数值、只存 `issuedAt+ttl`**——若存 remaining 每秒重建状态实例会让整个首页列表每秒重建；remaining 由 `TicketMeter` 用 `ticketClockProvider` 在 UI 算（TC-053 要求同行 connection_row build 计数 30s 内增量 0）。阈值分裂 `launchMinRemaining(15) > expiringThreshold(10)`（「显示即将过期」≠「必须重取」）。冷启动无缓存 → `TicketExpired` 不自动取票（TC-041）；失败不污染缓存（TC-051）
 - feat(domain): 计时联动（W5.2）。`ticketClockProvider`（autoDispose 1s）、`TicketMeter` 为**唯一订阅时钟的叶子节点**（每秒只重建它内部一个 Row）、回前台按 `issuedAt` 重算**不自动重取**（TC-047）；`ticketStateProvider`（autoDispose.family）为列表与详情**单一数据源**（A10/TC-054）。`DetailConnect` 主按钮取票路径：`ensureFresh` → 仅在实际取到新票时 upsert → 启动（余 14s 点击先取票且 push=0、余 16s 复用缓存，TC-049/050 即 A4 双向证据）
@@ -55,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - G13 同类三点比较缺陷（提交前本地跑门禁恒报「无关键路径改动」）→ 改为 `git diff BASE_REF`；`CLAUDE.md` 门禁表同步 G6/G7/G10 新口径
 
 ### Changed
+- **refactor(cleanup): 删旧壳 + 行数豁免清零（W6.3，PR5）**。删 `lib/services/pve_spice_service.dart`、`lib/widgets/connection_edit_dialog.dart` 与 `test/services/pve_spice_service_test.dart`；`pve_error_mapping_test.dart` 的 4 处 `PveSpiceService` 调用改断言 `PveError.retryable` + `ErrorText`（A7 证据从 v1 兼容壳迁到正式 UI 边界）；`tools/line_count_allowlist.txt` **清零**（G8 豁免 0 个既有文件）
+- feat(edit-sheet): **编辑弹层三入口接线（PR5）**。`detail_actions.dart`（详情 ⋮ 编辑）、`connections_page.dart`（行 ⋮ 编辑）、`connection_actions.dart`（`+` 新建）三处「将在后续版本开放」toast → 打开 `edit_sheet`；新增 `edit_sheet_open.dart`（保存成功弹 `kToastSaved`、返回保存后的 id）；保存后定位高亮 1.5s（D8）；`showEditSheet` 返回值 `bool?` → `String?`（新建返回新 ULID、编辑返回同 id）
+- feat(session): **`rememberPveHost` 接线（PR5）**。`ConnectionRepository` 端口补 `rememberPveHost`（含 v2Write 守卫与主机列表回滚）；`session_handoff` 在 `touch` 之后调（成功才记）；5 条新用例
+
 - refactor(screens): 删除旧 `pve_spice_screen`（PR4 W5.3，Q3-A 收尾）。`lib/screens/` 自此**全部清空**，`lib/screens/pve_spice_screen.dart` 与 `test/screens/pve_spice_screen_test.dart`（3 条）一并删除；`pve_spice_service.dart` 拆入 `TicketCoordinator`（W5.1）。`tools/line_count_allowlist.txt` 豁免仅剩 `pve_spice_service` 一行（PR4 归零）
 - chore(tools): PR4 基线重采（`tools/baseline.env`）：`BASE_TEST_COUNT` 587→**607**、`BASE_FIND_BYKEY` 31→**210**、`BASE_FIND_TEXT` 125→**0**（PR3 已归零），让 G3/G5 咬真值（沿用 PR3 Q1-A 口径）
 
@@ -81,6 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - test(ci): build-android 新增断言步骤，检查 `minSdk` 未被迁移器改写、`buildDir` 重定向仍在，并校验 APK 存在后再做 ABI 检查（缺失时打印两处产物树便于定位）
 
 ### Fixed
+- fix(security): **`PasswordRow._clearClipboardIfOurs` 改为比对剪贴板内容（PR5）**。原只按 `_copiedAt != null` 判断（只说明「我们复制过」）；现记住写入值、清空前 `Clipboard.getData` 读回比对——**内容仍是我们放进去的那份才清**，被用户换成别的就不动（30s 到点不再误删用户刚复制的内容）。`detail_password_test` 的剪贴板桩升级为内存剪贴板 + 补 1 条「复制密码后又复制别的 → 30s 仍保留用户内容」
+- fix(gateway): **`pve_direct_gateway_impl` 合并迁移写入失败仍删旧键（PR5）**——改为 `if (await save(...)) { await delete(...); }`；同时删掉 `hasSessionPassword` 的 `replace` 死分支（`mergeConnections` 是 `||` 语义，该分支永假）并改正写反的注释
+- chore: 3 处 trailing whitespace（`vv_toast.dart:73`、`fresh_ticket.dart:22`、`pve_direct_controller.dart:198`）
+
 - fix(credential): **直连网关的凭据键名空间错配与会话密码丢失（PR4 第二人评审修复，P0）**。`PveDirectGatewayImpl` 原把 PVE **登录密码**写进 `spice|{id}`（`sessionPasswordKey`），而 `TicketFetcher.fetch` 读的是 `target.credentialKey`（`pve|{user}@{host}:{port}`）——写入键 ≠ 读取键，直连创建的连接首次取票由网关代劳，之后 40s 过期即**永远无法重取票**（按钮停在「重新登录并连接」）；`.vv` 的一次性会话密码未保存导致 autostart **空密码**启动；merge 路径凭据挂在新生成的 id 上成孤儿。修法：API 密码写 `target.credentialKey`、会话密码写 `spice|{id}` 并置 `hasSessionPassword: true`、merge 后按 `result.id` 迁移凭据键；新增 `test/data/pve_direct_gateway_test.dart` **13 条单测**（此前 `PveDirectGatewayImpl` 在 test/ 下**零引用**，真实装配链无覆盖，故三条全部漏网）
 - fix(ticket): **`ticketStateProvider` 的 `ref.onDispose(release)` 在 rebuild 时误清缓存（PR4，P0）**。`ticketStateProvider` watch `connectionByIdProvider(id)`，取票成功 upsert 后该 provider 变化触发 **rebuild**，Riverpod 在重建前执行上一次 build 注册的 `onDispose` → `invalidate` 清缓存 + 停表——真机上表现为「取票并连接成功的下一秒页面退回『票据已过期』、新票倒计时消失」（TC-054 抓到）。修法：移除 `ref.onDispose(release)`，释放改由编排器按**订阅引用计数**判定（`TicketSession.listeners` + `activity` 代次守卫 + `releaseWhenUnwatched` 延迟一拍）：rebuild 时 listeners 先 -1 再 +1 不误清，真正无监听者时才释放；同时保住「详情页 pop 回列表不清缓存」（列表还有订阅）与「整页无监听者时清缓存停表」（TC-048）
 - fix(connections): **首页 ⋮ 菜单热区遮挡圆形连接钮（PR4，A1）**。线 B 给首页行接 ⋮ 后，`ConnectionTile` 的 Stack 多出 `Positioned(top:0,right:0)` 的 ⋮ 枢轴，尺寸误用 `VVSize.connGoHit`(48，与圆钮同常量)，`menu.contains(go.center)==true` → 点圆钮命中的是 ⋮ 的 InkWell，`launchCount==0`。新增 `VVSize.rowMenuHit=32`（注释写明不能复用 connGoHit 的几何原因），TC-077 的 launch==1、touch==1 恢复

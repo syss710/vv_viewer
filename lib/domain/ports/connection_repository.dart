@@ -66,6 +66,17 @@ abstract class ConnectionRepository {
   /// 查看 / 滚动 / 筛选 / 进详情一律不调（修 P1-2）。
   Future<void> touch(String id, {DateTime? at});
 
+  /// 记住一台最近的 PVE 主机（`recent_pve_hosts`，上限 5 条）。
+  ///
+  /// 调用点**唯一**：`SessionHandoff` 在 success 之后、与 [touch] 同处。
+  /// 理由与 [touch] 相同——「最近主机」是给用户下次快速选的，只有真正连通的
+  /// 主机才该出现在里面；失败一次就上榜会让列表被一堆连不上的地址占满。
+  ///
+  /// 语义是 upsert：同一台主机（[PveHost.key] 相同）重复调用只更新时间。
+  /// **不影响连接记录本身**，所以 `v2Write=false`（停写）时它也应一并静默
+  /// ——实现侧已在写开关下把它变成空操作。
+  Future<void> rememberPveHost(PveHost host);
+
   /// 编辑替换：校验 `source` 不可变 + 重算 naturalKey（rekey）。
   ///
   /// 撞键时按合并规则处理，`id` 保留旧值。

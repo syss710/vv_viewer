@@ -156,5 +156,6 @@ final sessionHandoffProvider = Provider<SessionHandoff>((ref) {
     repository: ref.watch(connectionRepositoryProvider),
     launcher: ref.watch(sessionLauncherProvider),
     credentials: ref.watch(credentialStoreProvider),
+    clock: ref.watch(clockProvider),
   );
 });

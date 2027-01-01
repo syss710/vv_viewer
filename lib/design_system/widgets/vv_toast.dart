@@ -70,8 +70,6 @@ class VvToastQueue {
   OverlayEntry? _entry;
   Timer? _timer;
 
-  
-
   /// 当前是否有 toast 在屏上（测试钩子）。
   @visibleForTesting
   bool get isShowing => _entry != null;

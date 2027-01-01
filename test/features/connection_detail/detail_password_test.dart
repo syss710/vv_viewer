@@ -20,17 +20,25 @@ import '../../helpers/fakes.dart';
 import 'detail_harness.dart';
 import 'detail_seed.dart';
 
-/// 拦截 `Clipboard.setData`，记录最后一次写入的文本。
+/// 拦截 `Clipboard.setData` / `getData`，做一个**内存剪贴板**。
 ///
 /// 返回值是「读取器」：每次调用拿到当前剪贴板内容。
+///
+/// 两个方法都要接：`PasswordRow` 清空之前会把剪贴板**读回来比对内容**
+/// （确认现在放的还是它写进去的那份密码），只接 `setData` 会让这次读取
+/// 拿到空结果 → 该清的没清 → TC-092 红。
 String Function() interceptClipboard(WidgetTester tester) {
   var text = '';
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     SystemChannels.platform,
     (call) async {
-      if (call.method == 'Clipboard.setData') {
-        final args = call.arguments as Map<dynamic, dynamic>;
-        text = (args['text'] as String?) ?? '';
+      switch (call.method) {
+        case 'Clipboard.setData':
+          final args = call.arguments as Map<dynamic, dynamic>;
+          text = (args['text'] as String?) ?? '';
+        case 'Clipboard.getData':
+          // 必须回一个 map：回 null 表示「通道里没有内容」，比对会当成读不到。
+          return <String, dynamic>{'text': text};
       }
       return null;
     },
@@ -187,6 +195,37 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(read(), '', reason: 'dispose 时必须清剪贴板（TC-092 后半句）');
+    });
+
+    testWidgets('复制密码后又复制了别的东西：30s 到点也不误清用户的内容', (tester) async {
+      final conn = detailPve();
+      final clock = FakeClock(detailBase);
+      final read = interceptClipboard(tester);
+
+      await pumpDetail(
+        tester,
+        seed: [conn],
+        credentials: seedCredentials(id: conn.id),
+        clock: clock,
+      );
+
+      await tester.tap(find.byKey(ValueKey<String>(Keys.copyKey('password'))));
+      await tester.pumpAndSettle();
+      expect(read(), kSeedPassword, reason: '先确实复制了密码');
+
+      // 用户随后复制了自己的东西：剪贴板里已经不是那份密码了。
+      await Clipboard.setData(const ClipboardData(text: '用户自己的内容'));
+      expect(read(), '用户自己的内容');
+
+      clock.advance(const Duration(seconds: 30));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+
+      expect(
+        read(),
+        '用户自己的内容',
+        reason: '清之前要比对内容：已经不是我们的那份，就不能抹掉',
+      );
     });
 
     testWidgets('未复制过密码时不会误清别人的剪贴板', (tester) async {

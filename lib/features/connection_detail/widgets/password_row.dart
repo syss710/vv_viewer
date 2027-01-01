@@ -9,7 +9,8 @@
 ///    本组件只负责「复制密码」这**一个**独立动作。两者共用一条路径是
 ///    TC-090 会失败的原因。
 /// 3. **复制密码 30s 后清空剪贴板**，`dispose` 时也清。剪贴板是全局的、
-///    别的应用可读，把密码永久留在那儿等于明文落盘。
+///    别的应用可读，把密码永久留在那儿等于明文落盘。**清之前先比对内容**：
+///    剪贴板里已经换成用户自己复制的东西时不动它（否则 30s 一到就误删）。
 ///
 /// 30s 走**注入的 Clock**（G11：禁 `DateTime.now()`）而不是 `Timer(30s)`：
 /// 测试用 `FakeClock.advance(30s)` 精确验证，而 `Timer(30s)` 在 widget 测试里
@@ -64,6 +65,13 @@ class _PasswordRowState extends ConsumerState<PasswordRow> {
   /// 写入剪贴板的时刻（取自注入的 Clock）。null = 剪贴板里没有我们放的东西。
   DateTime? _copiedAt;
 
+  /// 我们**写进剪贴板的那份内容**（与 [_copiedAt] 成对）。
+  ///
+  /// 为什么要记下来：`_copiedAt != null` 只说明「我们曾经复制过」，不能说明
+  /// 「现在里面还是我们的」——用户复制完密码又去复制了一个地址，剪贴板早就
+  /// 不是那份密码了。
+  String? _copiedValue;
+
   @override
   void initState() {
     super.initState();
@@ -95,6 +103,7 @@ class _PasswordRowState extends ConsumerState<PasswordRow> {
     final value = _password;
     if (value == null) return;
     await Clipboard.setData(ClipboardData(text: value));
+    _copiedValue = value;
     _copiedAt = ref.read(clockProvider).now();
 
     _clipboardTimer?.cancel();
@@ -111,17 +120,34 @@ class _PasswordRowState extends ConsumerState<PasswordRow> {
 
   /// 清空剪贴板——**只在内容仍是我们放进去的那份**时清。
   ///
-  /// 不加这个判断的话，用户复制密码后又复制了别的东西（比如一个地址），
-  /// 30s 一到我们就会把**他自己**的内容抹掉。
-  void _clearClipboardIfOurs() {
+  /// 判据是「**读回来的内容** == 我们写进去的那份」，而不是「`_copiedAt`
+  /// 非空」。后者只证明我们复制过：用户复制完密码又去复制了一个地址或验证码，
+  /// 30s 一到我们就会把**他自己**的内容抹掉——那与隐私无关，纯粹是弄坏了
+  /// 用户刚复制的东西。
+  ///
+  /// 读不到剪贴板（平台不支持 / 读接口报错）时**不清**：不知道里面是什么的
+  /// 时候，留着比误删好。
+  ///
+  /// 本方法在 `dispose` 里也会被调用（不能 await），所以它是 `Future<void>`
+  /// 而不是 `void`：调用点不 await 是允许的，读写失败没有可补救的动作。
+  Future<void> _clearClipboardIfOurs() async {
     final at = _copiedAt;
     if (at == null) return;
+    final ours = _copiedValue;
     _copiedAt = null;
+    _copiedValue = null;
     _clipboardTimer?.cancel();
     _clipboardTimer = null;
-    // 清空是异步的，但这里可能在 `dispose` 里调用（不能 await，也不必）：
-    // 剪贴板是平台侧的写，写失败没有可补救的动作。
-    Clipboard.setData(const ClipboardData(text: ''));
+    if (ours == null) return;
+
+    final String? current;
+    try {
+      current = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (_) {
+      return;
+    }
+    if (current != ours) return;
+    await Clipboard.setData(const ClipboardData(text: ''));
   }
 
   @override

@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vv_viewer/domain/models/connection.dart';
 import 'package:vv_viewer/domain/ports/credential_store.dart';
 import 'package:vv_viewer/domain/ports/session_launcher.dart';
 import 'package:vv_viewer/features/session/session_handoff.dart';
@@ -198,6 +199,95 @@ void main() {
         0,
         reason: '交接流程不订阅列表：它只写，不读',
       );
+    });
+  });
+
+  group('W6.3 rememberPveHost 接线（成功才记，与 touch 同处）', () {
+    test('launch 成功 → 记一条，字段来自记录的 pve 目标', () async {
+      final connection = detailPve();
+      final repo = FakeConnectionRepository(initial: [connection]);
+      addTearDown(repo.dispose);
+
+      final result = await SessionHandoff(
+        repository: repo,
+        launcher: FakeSessionLauncher(launchSucceeds: true),
+        credentials: FakeCredentialStore(),
+      ).run(connection);
+
+      expect(result.success, isTrue);
+      expect(repo.rememberHostCount, 1);
+      final host = repo.rememberedHosts.single;
+      expect(host.host, connection.pve!.host);
+      expect(host.port, connection.pve!.port);
+      expect(host.useTls, connection.pve!.useTls);
+      expect(host.username, connection.pve!.username);
+    });
+
+    test('launch 失败 → 一条都不记（连不上的主机不该占「最近」一格）', () async {
+      final connection = detailPve();
+      final repo = FakeConnectionRepository(initial: [connection]);
+      addTearDown(repo.dispose);
+
+      await SessionHandoff(
+        repository: repo,
+        launcher: FakeSessionLauncher(launchSucceeds: false),
+        credentials: FakeCredentialStore(),
+      ).run(connection);
+
+      expect(repo.rememberHostCount, 0);
+      expect(repo.rememberedHosts, isEmpty);
+    });
+
+    test('通道抛异常 → 一条都不记', () async {
+      final connection = detailPve();
+      final repo = FakeConnectionRepository(initial: [connection]);
+      addTearDown(repo.dispose);
+
+      await SessionHandoff(
+        repository: repo,
+        launcher: ThrowingLauncher(throwOnLaunch: true),
+        credentials: FakeCredentialStore(),
+      ).run(connection);
+
+      expect(repo.rememberHostCount, 0);
+    });
+
+    test('记账失败不把成功连接变成失败（吞掉写库异常）', () async {
+      final connection = detailPve();
+      final repo = FakeConnectionRepository(initial: [connection])
+        ..failRememberHost = true;
+      addTearDown(repo.dispose);
+
+      final result = await SessionHandoff(
+        repository: repo,
+        launcher: FakeSessionLauncher(launchSucceeds: true),
+        credentials: FakeCredentialStore(),
+      ).run(connection);
+
+      expect(
+        result.success,
+        isTrue,
+        reason: '会话已经起来了；最近主机写失败只值得一条日志',
+      );
+      expect(repo.touchCount, 1, reason: 'touch 不受记账失败影响');
+    });
+
+    test('非 PVE 记录不记（拿不到 API 地址，记进去就是垃圾）', () async {
+      final connection = detailPve().copyWith(
+        source: ConnectionSource.manual,
+        pve: null,
+      );
+      final repo = FakeConnectionRepository(initial: [connection]);
+      addTearDown(repo.dispose);
+
+      await SessionHandoff(
+        repository: repo,
+        launcher: FakeSessionLauncher(launchSucceeds: true),
+        credentials: FakeCredentialStore(),
+      ).run(connection);
+
+      expect(repo.rememberHostCount, 0);
+      expect(repo.touchCount, 1);
     });
   });
 

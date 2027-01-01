@@ -5,12 +5,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:vv_viewer/core/strings/error_text.dart';
+import 'package:vv_viewer/core/strings/vv_strings.dart';
 import 'package:vv_viewer/data/pve/pve_api_client.dart';
 import 'package:vv_viewer/data/pve/pve_ticket_api.dart';
 // `Timeout` 与 test_api 内置的 Timeout 同名，加前缀避免歧义。
 import 'package:vv_viewer/domain/errors/pve_error.dart' as pve;
 import 'package:vv_viewer/domain/services/ticket_policy.dart';
-import 'package:vv_viewer/services/pve_spice_service.dart';
 
 /// W3.6：9 类 [PveError] 映射表逐行验证（04-test-plan 单测表 9 行 ×
 /// code / messageKey / retryable），外加 TC-044~046 的三条 UI 分流依据。
@@ -332,108 +333,82 @@ void main() {
     });
   });
 
-  group('TC-044~046：v1 兼容壳把 PveError 转成可分流的信息', () {
-    test('TC-044 TicketExpiredOrInvalid → retryable=true', () async {
-      var call = 0;
-      final client = PveApiClient(
-        client: MockClient((request) async {
-          call++;
-          if (call == 1) return okLogin();
-          return http.Response('{"data":null}', 401);
-        }),
-      );
+  group('TC-044~046：错误按「可重试 / 需改凭据 / 展示分流」给出结论', () {
+    /// 「页面上会怎么处置」的判据有两条，缺一不可：
+    ///
+    /// - `retryable`：**能不能原样重试**。登录 401 与证书不受信任都不能——
+    ///   重试一百次还是同样的错，用户必须先改点什么；
+    /// - `ErrorText`：机器码 → 文案 + 动作按钮。`PveError` 不带中文（domain
+    ///   层零文案），所以「说什么」只能在 UI 边界查表。
+    ///
+    /// PR5 之前这两条是分开验的（`retryable` 在 `PveError` 上，文案在 v1 兼容
+    /// 壳 `PveSpiceException` 上）。v1 壳已随 `pve_spice_service.dart` 删除，
+    /// 现在由 `ErrorText` 单点承担文案职责，于是本组把两者绑在同一处断言。
+    test('TC-044 票据失效 → 可重试，文案指向「重新取票」', () {
+      const e = pve.TicketExpiredOrInvalid('spiceproxy 401');
+      final entry = ErrorText.ofPve(e.code);
 
-      await expectLater(
-        () => PveSpiceService.fetchFreshVv(
-          host: 'h',
-          username: 'u',
-          password: 'p',
-          vmid: 42,
-          node: 'node1',
-          apiClient: client,
-        ),
-        throwsA(
-          isA<PveSpiceException>()
-              .having((x) => x.code, 'code', 'PVE_TICKET_EXPIRED')
-              .having((x) => x.retryable, 'retryable', isTrue)
-              .having(
-                (x) => x.message,
-                'message',
-                contains('票据无效或已过期'),
-              ),
-        ),
-      );
+      expect(e.retryable, isTrue);
+      expect(e.code, 'PVE_TICKET_EXPIRED');
+      expect(entry.code, Code.session401);
+      expect(entry.message, kErrSession401);
+      expect(entry.action, '重新登录并连接');
     });
 
-    test('TC-045 InvalidCredentials → retryable=false，文案含登录失败', () async {
-      final e = PveApiClient(
-        client: MockClient(
-          (request) async => http.Response('{"data":null}', 401),
-        ),
-      );
+    test('TC-045 登录 401 → 不可重试，文案指向「改密码」且不带用户名', () {
+      const e = pve.InvalidCredentials('login 401');
+      final entry = ErrorText.ofPve(e.code);
 
-      await expectLater(
-        () => PveSpiceService.login(
-          host: 'h',
-          username: 'u',
-          password: 'bad',
-          apiClient: e,
-        ),
-        throwsA(
-          isA<PveSpiceException>()
-              .having((x) => x.code, 'code', 'PVE_INVALID_CREDENTIALS')
-              .having((x) => x.retryable, 'retryable', isFalse)
-              // v1 兼容壳不带用户名（旧文案带 `($user)`，是信息泄露点）。
-              .having((x) => x.message, 'message', contains('用户名或密码错误')),
-        ),
-      );
+      expect(e.retryable, isFalse);
+      expect(e.code, 'PVE_INVALID_CREDENTIALS');
+      expect(entry.code, Code.login401);
+      // 不传 user：中性文案就是原样常量（旧版会拼 `($user)`，是泄露点）。
+      expect(entry.message, kErrLogin401);
+      expect(entry.message, isNot(contains('root')));
+      expect(entry.action, '编辑密码');
     });
 
-    test('TC-046 Timeout → retryable=true', () async {
+    test('TC-046 超时 → 可重试，文案带端口上下文', () async {
       final e = PveApiClient(
         client: MockClient(
           (request) async => throw TimeoutException('slow'),
         ),
       );
 
-      await expectLater(
-        () => PveSpiceService.login(
-          host: 'h',
-          username: 'u',
-          password: 'p',
-          apiClient: e,
-        ),
-        throwsA(
-          isA<PveSpiceException>()
-              .having((x) => x.code, 'code', 'PVE_TIMEOUT')
-              .having((x) => x.retryable, 'retryable', isTrue)
-              .having((x) => x.message, 'message', contains('超时')),
-        ),
-      );
+      final error = await PveTicketApi(client: e)
+          .login(host: 'h', username: 'u', password: 'p')
+          .then<Object?>((_) => null, onError: (Object x) => x)
+          .then((x) => x! as pve.PveError);
+      final entry = ErrorText.ofPve(error.code, port: 8006);
+
+      expect(error, isA<pve.Timeout>());
+      expect(error.retryable, isTrue);
+      expect(error.code, 'PVE_TIMEOUT');
+      expect(entry.code, Code.timeout);
+      expect(entry.message, contains('8006'));
+      expect(entry.action, '重试');
     });
 
-    test(r'v1 兼容壳的 message 不含 host（旧版会拼 host:port）', () async {
-      final e = PveApiClient(
-        client: MockClient(
-          (request) async => throw const SocketException('refused'),
-        ),
-      );
-
-      await expectLater(
-        () => PveSpiceService.login(
-          host: '192.168.1.10',
-          username: 'root',
-          password: 'p',
-          apiClient: e,
-        ),
-        throwsA(
-          isA<PveSpiceException>().having(
-            (x) => x.message,
-            'message',
-            isNot(contains('192.168.1.10')),
-          ),
-        ),
-      );
+    test('6 类已映射码在展示层都有结论（其余 3 类有意走 generic 兜底）', () {
+      // `ErrorText.ofPve` 的 `_` 分支落 `generic`。9 类里已映射的 6 类不该落兜底；
+      // 未映射的 3 类（PVE_BAD_RESPONSE / PVE_VM_NOT_RUNNING / PVE_UNKNOWN）有意走兜底。
+      const pveCodes = [
+        'PVE_INVALID_CREDENTIALS',
+        'PVE_TICKET_EXPIRED',
+        'PVE_NETWORK_UNREACHABLE',
+        'PVE_TIMEOUT',
+        'PVE_TLS_HANDSHAKE',
+        'PVE_CERT_UNTRUSTED',
+      ];
+      for (final code in pveCodes) {
+        final entry = ErrorText.ofPve(code);
+        expect(
+          entry.code,
+          isNot(Code.generic),
+          reason: '$code 在 ErrorText 里没有对应文案，会显示兜底文案',
+        );
+        expect(entry.message, isNotEmpty, reason: code);
+      }
     });
   });
 

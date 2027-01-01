@@ -32,6 +32,9 @@ const String kBtnFetchConnect = '获取票据并连接';
 const String kToastFixFields = '请检查标红的字段';
 const String kToastDeleted = '已删除';
 
+/// 保存成功（新增 / 编辑连接，TC-096~100 的收尾反馈）。
+const String kToastSaved = '已保存';
+
 /// 删除确认。
 const String kDelTitle = '删除这条连接？';
 const String kDelBody = '删除后连接配置不可恢复，此操作不可撤销。';
@@ -74,3 +77,13 @@ const String kErrStoreUnavailable = '打不开应用商店，请手动搜索安�
 const String kErrPasswordRequired = '请填密码';
 const String kErrUsernameRequired = '请填用户名';
 const String kErrNodeRequired = '请填节点名';
+
+/// 设置弹层（02-ux §4.5，MVP 无入口——文案先定，接入口时不再改字）。
+const String kSettingsTitle = '设置';
+const String kSettingsClose = '关闭';
+
+/// 凭据计数为 0 时的占位。**不是错误**：没有存过密码是很正常的状态。
+const String kCredNone = '还没有保存任何密码';
+
+/// 存储说明：把「凭据在本机 Keystore、连接在本机 prefs、不上云」说清楚。
+const String kSettingsStorage = '连接与凭据只存在本机：配置在应用私有目录，密码在系统钥匙串，都不会上传。';

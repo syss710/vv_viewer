@@ -149,10 +149,19 @@ final pveApiProvider = Provider<PveApi>((ref) {
 /// 少了这一步，`autoDispose` 之后的计时器只能等 Riverpod 的下一帧，而
 /// widget 测试在树被整个换掉时根本等不到那一天（会报 pending timer）。
 final ticketCoordinatorProvider = Provider<TicketCoordinator>((ref) {
+  // `ticketPreflight` 开关在这里接线（W6.2）。
+  //
+  // 传**读取函数**而不是 `settingsProvider` 的当前值：后者是 FutureProvider，
+  // watch 它会让「设置还没读出来 → 拿到 null → 重建编排器」把票据缓存整个
+  // 扔掉。用 `settingsStoreProvider.read()`（同步读 prefs）则既不影响依赖图，
+  // 又能在开关翻转后立刻生效——与 `connectionRepositoryProvider` 里 v2Write
+  // 的接线方式一致，两处开关的语义因此可以一起核对。
+  final settingsStore = ref.watch(settingsStoreProvider);
   final coordinator = TicketCoordinator(
     api: ref.watch(pveApiProvider),
     credentials: ref.watch(credentialStoreProvider),
     clock: ref.watch(clockProvider),
+    preflight: () => settingsStore.read().ticketPreflight,
   );
   ref.onDispose(coordinator.dispose);
   return coordinator;

@@ -214,13 +214,30 @@ class PrefsConnectionRepository implements ConnectionRepository {
     _ensureLoaded();
   }
 
-  /// 记住一台最近主机（取票成功后调用）。
+  /// 记住一台最近主机（会话启动成功后调用，见
+  /// [ConnectionRepository.rememberPveHost]）。
+  ///
+  /// 与其余写方法一样受 `v2Write` 守卫：停写演练要的是「整个数据层不再落盘」，
+  /// 最近主机列表也是落盘的一部分。返回 `Future<void>` 而非 bool——失败一律
+  /// 抛 [StorageWriteFailure]，与 `upsert` / `touch` 的契约保持一致。
+  @override
   Future<void> rememberPveHost(PveHost host) {
     return _queue.run(() async {
-      final ok = await _hostStore.remember(host);
-      if (!ok) throw const StorageWriteFailure();
-      _mem.setHosts(_hostStore.load());
-      _mem.emitHosts();
+      if (!_canWrite) return;
+      _ensureLoaded();
+      // 只回滚主机列表：本方法不碰连接记录，用不上 `_mem.snapshot()` 那张全表
+      // 快照，回滚面越小越不容易把并发进行中的别的写入一起抹掉。
+      final previousHosts = _mem.hosts;
+      try {
+        final ok = await _hostStore.remember(host);
+        if (!ok) throw const StorageWriteFailure();
+        _mem.setHosts(_hostStore.load());
+        _mem.emitHosts();
+      } catch (_) {
+        _mem.setHosts(previousHosts);
+        _mem.emitHosts();
+        rethrow;
+      }
     });
   }
 

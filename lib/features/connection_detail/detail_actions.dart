@@ -18,6 +18,7 @@ import '../../design_system/widgets/delete_confirm_sheet.dart';
 import '../../design_system/widgets/vv_toast.dart';
 import '../../domain/models/connection.dart';
 import '../../providers.dart';
+import '../edit_sheet/edit_sheet_open.dart';
 import '../session/session_controller.dart';
 import 'detail_controller.dart';
 import 'widgets/detail_menu.dart';
@@ -66,9 +67,12 @@ abstract final class DetailActions {
   ) async {
     switch (action) {
       case DetailMenuAction.edit:
-        // 完整 `edit_sheet` 是 PR5 的活。这里给明确提示而不是静默——
-        // 静默会让用户以为按钮坏了。
-        VvToast.show(context, message: '编辑将在后续版本开放');
+        // 与库页行 ⋮「编辑」、库页 `+` 是**同一个弹层、同一份保存逻辑**
+        // （`edit_sheet.dart`）。保存成功后本页不需要手动刷新：
+        // `connectionByIdProvider(id)` 走 `connectionsProvider` 那条流，
+        // `repo.replace` 之后新值一到，本页按**同一个 id** 自己重算
+        // （详情页不做 D8 的定位高亮——那是列表行的动效，本页没有行）。
+        await openEditSheet(context, connection: connection);
       case DetailMenuAction.copy:
         await copyAll(context, connection);
       case DetailMenuAction.delete:
