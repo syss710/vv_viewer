@@ -5,9 +5,10 @@
 ///    P1-2）。浏览、筛选、进详情、点行都不 touch——把它们挡在外面靠的不是
 ///    自律，而是「只有本文件会写 `lastUsedAt`」这个结构事实，grep 一次就能
 ///    核对（TC-081 / TC-031）；
-/// 2. 启动成功才记账。`touch` 与「写 recent」都在 `success == true` 之后，
-///    失败路径一行写库都没有——失败一次就把记录顶到列表最前面，是比不排序
-///    更坏的行为（用户会以为「刚才连上了」）；
+/// 2. 启动成功才记账。`touch` 与 `rememberPveHost` 都在 `success == true`
+///    之后，失败路径一行写库都没有——失败一次就把记录顶到列表最前面、或让
+///    一台连不上的主机占掉「最近 PVE」的一格，都是比不排序更坏的行为
+///    （用户会以为「刚才连上了」）；
 /// 3. 无 UI 才能单测。`launchSession` 返回什么、`isAvailable` 抛不抛异常，
 ///    在 widget 测试里要靠 Fake 摆状态，在这里是一行断言。
 ///
@@ -17,11 +18,14 @@ library;
 
 import 'package:flutter/services.dart';
 
+import '../../core/log.dart';
 import '../../domain/models/connection.dart';
+import '../../domain/models/pve_host.dart';
 import '../../domain/models/session_options.dart';
 import '../../domain/ports/connection_repository.dart';
 import '../../domain/ports/credential_store.dart';
 import '../../domain/ports/session_launcher.dart';
+import '../../domain/services/clock.dart';
 import '../../models/spice_launch_result.dart';
 
 /// 一次会话交接的结果。
@@ -71,25 +75,26 @@ class SessionHandoff {
     required ConnectionRepository repository,
     required SessionLauncher launcher,
     required CredentialStore credentials,
+    // 默认 `SystemClock`：直接 `new` 出来的（页面、老测试）行为不变。
+    // 只有 `sessionHandoffProvider` 与需要断言时间的用例会显式传。
+    Clock clock = const SystemClock(),
   }) : _repo = repository,
        _launcher = launcher,
-       _credentials = credentials;
+       _credentials = credentials,
+       _clock = clock;
 
   final ConnectionRepository _repo;
   final SessionLauncher _launcher;
   final CredentialStore _credentials;
+  final Clock _clock;
 
   /// 跑一次完整启动。
   ///
   /// 步骤（02-ux §4.6 + 03-frontend-plan §5.10）：
   /// 1. 取会话密码（null 是正常路径：无密码的连接直接连）；
   /// 2. `launchSession`；
-  /// 3. **成功**才 `touch(id)`——列表排序因此只在真正连接后变化。
-  ///
-  /// 「写 recent」也属于成功路径，但它依赖 `PveHostStore.remember`，
-  /// 而 `ConnectionRepository` 端口没有该方法（它归 `pveHostStoreProvider`）。
-  /// 本 PR 不在页面里引 `data/` 层（G7-L1），所以 recent 留到 PR4 与
-  /// `TicketCoordinator` 一起接——**touch 的时机不受影响**，TC-031 可断言。
+  /// 3. **成功**才 `touch(id)` 与 `rememberPveHost(...)`——列表排序与
+  ///    「最近 PVE」因此只在真正连接后变化。
   ///
   /// 所有端口调用都包在 try/catch 里：`isAvailable` / `load` 在原生侧
   /// 抛 `PlatformException` 是真实存在的分支（R11），不能让详情页崩。
@@ -118,6 +123,7 @@ class SessionHandoff {
 
       // —— 记账：只有走到这里才写库 ——
       await _repo.touch(connection.id);
+      await _rememberHost(connection);
       return SessionHandoffResult.ok;
     } on PlatformException catch (e) {
       return SessionHandoffResult.failure(
@@ -129,6 +135,43 @@ class SessionHandoff {
         'PLUGIN_MISSING',
         failedCode: 'PLUGIN_MISSING',
       );
+    }
+  }
+
+  /// 记下这条记录的 PVE API 主机（W6.3 / PR4 遗留项）。
+  ///
+  /// **只对 PVE 来源生效**：非 PVE 记录没有 `pve` 目标，拿不到 API 地址与
+  /// 用户名，硬凑一条只会往「最近 PVE 主机」里塞垃圾。
+  ///
+  /// **吞掉所有异常**（含实现抛的 `StorageWriteFailure`）：会话已经起来了，
+  /// 此时记账失败不该把一次成功的连接变成红色错误条——那是「连上了却告诉你
+  /// 失败」。最近主机是锦上添花，失败只值得一条日志。
+  ///
+  /// 这里**不按具体异常类型捕获**：`StorageWriteFailure` 定义在 `data/`，
+  /// 而本文件在 `features/`，L1 禁止该方向的 import（实现细节不该漏到页面层）。
+  /// 端口契约说「失败抛异常」，吞 `Object` 正是对这条契约的正确回应。
+  /// [touch] 保持不吞是刻意的区别：它是列表排序的依据，坏掉应当暴露。
+  Future<void> _rememberHost(Connection connection) async {
+    if (connection.source != ConnectionSource.pve) return;
+    final target = connection.pve;
+    if (target == null) return;
+    final host = target.host.trim();
+    final username = target.username.trim();
+    if (host.isEmpty || username.isEmpty) return;
+    try {
+      await _repo.rememberPveHost(
+        PveHost(
+          host: host,
+          port: target.port,
+          useTls: target.useTls,
+          username: username,
+          // 时间取自注入的 clock，不走 `DateTime.now()`（G11）。
+          lastUsedAt: _clock.now(),
+        ),
+      );
+    } catch (e) {
+      // 不打 host / username（S-3：诊断日志不进敏感信息）。
+      Log.warn(LogTags.connection, 'rememberPveHost failed: ${e.runtimeType}');
     }
   }
 

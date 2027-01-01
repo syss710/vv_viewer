@@ -136,6 +136,26 @@ class FakeConnectionRepository implements ConnectionRepository {
     touchCount++;
   }
 
+  /// rememberPveHost 调用计数与入参快照。
+  ///
+  /// 「最近 PVE 主机只在会话启动成功后写入」这条规则唯一的黑盒证据就在这里：
+  /// 失败路径上它必须是 0，成功路径上必须恰好是 1 条且字段对齐记录的 `pve`。
+  int rememberHostCount = 0;
+  final List<PveHost> rememberedHosts = [];
+
+  /// 置 true 后 [rememberPveHost] 抛异常（模拟落盘失败）。
+  ///
+  /// 用来钉住「记账失败不得把一次成功连接变成失败」——`SessionHandoff` 必须
+  /// 吞掉它并照常返回 ok。
+  bool failRememberHost = false;
+
+  @override
+  Future<void> rememberPveHost(PveHost host) async {
+    if (failRememberHost) throw StateError('remember failed');
+    rememberHostCount++;
+    rememberedHosts.add(host);
+  }
+
   @override
   Future<void> replace(String id, Connection next) async {
     if (failWrites) throw StateError('write failed');

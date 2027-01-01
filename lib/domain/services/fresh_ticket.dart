@@ -19,4 +19,3 @@ class FreshTicket {
   /// upsert 判据，TC-050）。
   final bool fetched;
 }
-

@@ -20,6 +20,7 @@ Connection conn({
   DateTime? lastUsedAt,
   DateTime? createdAt,
   bool hasStoredCredential = false,
+  String? rawContent,
 }) {
   return Connection(
     id: id,
@@ -37,6 +38,7 @@ Connection conn({
       vmid: vmid,
     ),
     hasStoredCredential: hasStoredCredential,
+    rawContent: rawContent,
     createdAt: createdAt ?? DateTime.utc(2025, 5, 1),
     lastUsedAt: lastUsedAt,
   );
@@ -417,6 +419,60 @@ void main() {
       final c = await t.repo.getById('V');
       expect(c!.source, ConnectionSource.pve);
       expect(naturalKey(c), contains('192.168.1.10'));
+      await t.repo.dispose();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // W7.1 对账补缺口（PR5）
+  //
+  // 「明文不落盘」是 04-test-plan §1.3 的五条 P0 能力之一，但对账发现它此前
+  // 只在 `ConnectionCodec` 单点被验证（`connection_codec_test` 的 TC-012）
+  // 与迁移路径被验证（`migration_v1_v2_test` 的 TC-012 / TC-007）。
+  // 仓库的**写入路径**（`upsert` → `ConnectionStore` → `KeyValueStore`）没有
+  // 任何断言：只要有人绕过 codec 直接落盘，或给 `Connection` 加回 `password`
+  // 字段，既有 1708 条 expect 里没有一条会红。
+  // 本组补的是端到端口径——扫**整份落盘快照**，而不是某一个 key。
+  // ---------------------------------------------------------------------------
+  group('P0 落盘零明文（仓库写入路径）', () {
+    test('upsert 带 password= 的 rawContent → 整份 prefs 快照零明文', () async {
+      final t = build();
+      await t.repo.upsert(
+        conn(
+          id: 'A',
+          rawContent: '[virt-viewer]\ntype=spice\nhost=192.168.1.10\n'
+              'password=MySecret123\n',
+        ),
+      );
+
+      final blob = t.mem.snapshot.entries
+          .map((e) =>
+              e.value is List ? (e.value as List).join('\n') : '${e.value}')
+          .join('\n');
+
+      expect(blob.contains('MySecret123'), isFalse,
+          reason: '密码值不得落 prefs（R04 安全红线）');
+      // 注意不能断言 `!blob.toLowerCase().contains('password')`：
+      // 记录里合法存在 `hasSessionPassword` 这个布尔字段（缓存位，不是密码本身），
+      // 它含 `password` 子串。要卡的是**独立的 password 键**与 `password=` 行。
+      expect(blob.contains('"password"'), isFalse,
+          reason: '落盘 JSON 不得有 password 键（TC-012 同款口径）');
+      expect(blob.contains('password='), isFalse,
+          reason: 'rawContent 里的 password= 行必须在落盘前被剥掉');
+      expect(blob, contains('192.168.1.10'),
+          reason: '连接本身必须落盘——不能靠「什么都不写」蒙混过关');
+
+      await t.repo.dispose();
+    });
+
+    test('upsert 不写 Keystore：凭据只由迁移 / 表单 / 深链写入', () async {
+      final t = build();
+      await t.repo.upsert(conn(id: 'A', hasStoredCredential: true));
+
+      expect(t.cred.saveCount, 0,
+          reason: 'upsert 只落连接；凭据写入是迁移 / 表单 / 深链的职责，'
+              '仓库越权写 Keystore 等于把凭据生命周期搞乱');
+
       await t.repo.dispose();
     });
   });

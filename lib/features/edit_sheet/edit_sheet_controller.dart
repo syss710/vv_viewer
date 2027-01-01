@@ -42,6 +42,27 @@ class EditDraft {
   List<String> get texts => [title, host, port, tlsPort, proxy];
 }
 
+/// 弹层**保存成功后**的返回值。
+///
+/// 为什么不返回 `bool`（PR4 的形态）：调用方要用它做两件事，缺一条都不行——
+/// ① 弹「已保存」toast（成功信号本身）；② **定位高亮**（D8）那条记录，
+/// 而这需要一个 id。新建时 id 由弹层自己生成（`Ulid.generate`），调用方
+/// 在手外面根本不知道；只回一个 `true` 就只能「高亮失败」或「去列表里
+/// 猜哪条是刚建的」——后者在同时存在同名记录时会猜错。
+///
+/// [isNew] 分开存而不是让调用方比 id：调用方手里的 `connection` 是
+/// 「打开弹层时的入参」，新建时它是 null，但弹层关掉之后调用点常常已经
+/// 不记得自己传了什么（尤其是同一个回调既服务新增又服务编辑）。
+class EditSheetResult {
+  const EditSheetResult({required this.id, required this.isNew});
+
+  /// 落库记录的 id（新建时由弹层生成，编辑时与入参相同）。
+  final String id;
+
+  /// 是否新建。`true` 时调用方可以据此决定「高亮新行」这类只对新增有意义的反馈。
+  final bool isNew;
+}
+
 /// 校验（02-ux §4.4：`k_err_host_required` / `k_err_need_port` / `k_err_port_range`）。
 ///
 /// **PVE 来源不校验目标字段**：那五项在本弹层里是只读的（`k_hint_pve_readonly`），

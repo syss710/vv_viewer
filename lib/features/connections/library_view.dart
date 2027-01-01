@@ -129,6 +129,14 @@ class LibraryView {
   /// 当前筛选下的条数（空筛选态判定用它，不是 [totalCount]）。
   final int visibleCount;
 
+  /// 某条连接在扁平行序列里的下标；不在（被筛掉 / 已删）时为 −1。
+  ///
+  /// 保存后的定位（D8）要的就是这个下标：`RevealHighlight` 按下标估算
+  /// 滚动位置（`ensureVisible` 要求目标行已经构建）。
+  int rowIndexOf(String id) => rows.indexWhere(
+    (r) => r is ConnectionRowItem && r.connection.id == id,
+  );
+
   /// 空筛选结果：有数据，但当前档位一条都不匹配。
   ///
   /// 与「空库」是两件事：空库给空态（无 chips 无 Dock，D7），空筛选

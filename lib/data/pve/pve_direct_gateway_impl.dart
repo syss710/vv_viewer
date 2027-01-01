@@ -95,20 +95,23 @@ class PveDirectGatewayImpl implements PveDirectGateway {
           CredentialStore.sessionPasswordKey(id),
         );
         if (password != null) {
-          await _credentials.save(
+          // **先写新键，写成功才删旧键**。反过来的话（先 delete），一旦
+          // `save` 失败（Keystore 满 / 临时不可用），密码就只剩一个没人读的
+          // 孤儿键——旧 id 已从记录表里被合并掉，新 id 又没有密码，
+          // 于是「重新导入一次就好」变成「得手动重填密码」。
+          // 顺序保证任何单点失败都至少留一份可读的副本。
+          final copied = await _credentials.save(
             CredentialStore.sessionPasswordKey(result.id),
             password,
           );
-          await _credentials.delete(CredentialStore.sessionPasswordKey(id));
+          if (copied) {
+            await _credentials.delete(CredentialStore.sessionPasswordKey(id));
+          }
         }
-        // `mergeConnections` 对两个位是「或」语义，只保留旧值，不会替我们置真。
-        final stored = await _repository.getById(result.id);
-        if (stored != null && !stored.hasSessionPassword) {
-          await _repository.replace(
-            result.id,
-            stored.copyWith(hasSessionPassword: true),
-          );
-        }
+        // 这里**不需要**再 `hasSessionPassword: true`：`mergeConnections` 对两个
+        // 缓存位是「或」语义（旧记录为真则结果必为真，旧记录为假则新记录已为真），
+        // 所以合并结果的这个位必然已经是 true。曾有一段 `if (!stored...) replace()`
+        // 的死代码，条件永假，已删。
       }
 
       // 两个键，两个读者，**不要混**：

@@ -42,10 +42,24 @@ enum TicketBand {
 /// 状态规则表（纯函数）。
 abstract final class TicketStateMachine {
   /// 当前档位；「不是有票态」时返回 null（那些态不参与倒计时）。
+  ///
+  /// [preflight] 来自 `Settings.ticketPreflight`（默认 true）。它只影响
+  /// `prefetch` 档的下界：
+  ///
+  /// - `true` → 下界 15s：`10s < remaining ≤ 15s` 算 `prefetch`
+  ///   （「连接前会自动重取一次」的提示区）；
+  /// - `false` → 下界 5s：`5s < remaining ≤ 10s` 这段**并入** `expiring`，
+  ///   于是 5–10s 的票不再单独提示「会重取」——因为关掉预检后它确实不重取，
+  ///   直接按 v1 的行为用下去。
+  ///
+  /// 两个档位都必须 ≤ [TicketPolicy.expiringThreshold]，否则会出现
+  /// `prefetch` 与 `expiring` 重叠或倒挂（`remaining` 同时命中两个 `if`）。
+  /// [TicketPolicy.launchThreshold] 的返回值天然满足这一点（15 与 5 都 ≤ 10）。
   static TicketBand? bandOf({
     required Connection connection,
     required IssuedTicket? ticket,
     required DateTime now,
+    bool preflight = true,
   }) {
     if (connection.source != ConnectionSource.pve) return null;
     if (!connection.hasStoredCredential) return null;
@@ -53,7 +67,8 @@ abstract final class TicketStateMachine {
     final remaining = ticket.remainingAt(now);
     if (remaining <= Duration.zero) return TicketBand.expired;
     if (remaining <= TicketPolicy.expiringThreshold) return TicketBand.expiring;
-    if (remaining <= TicketPolicy.launchMinRemaining) return TicketBand.prefetch;
+    final launchMin = TicketPolicy.launchThreshold(preflight: preflight);
+    if (remaining <= launchMin) return TicketBand.prefetch;
     return TicketBand.plenty;
   }
 
@@ -70,6 +85,7 @@ abstract final class TicketStateMachine {
     required bool fetching,
     required PveError? failure,
     required DateTime now,
+    bool preflight = true,
   }) {
     if (connection.source != ConnectionSource.pve) {
       return TicketReady(connectionId);
@@ -87,7 +103,12 @@ abstract final class TicketStateMachine {
           : TicketExpired(connectionId, issuedAt: connection.ticketIssuedAt);
     }
 
-    final band = bandOf(connection: connection, ticket: ticket, now: now);
+    final band = bandOf(
+      connection: connection,
+      ticket: ticket,
+      now: now,
+      preflight: preflight,
+    );
     return switch (band) {
       TicketBand.expired => failure != null
           ? TicketFailed(connectionId, failure)

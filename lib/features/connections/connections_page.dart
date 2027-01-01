@@ -6,7 +6,6 @@ import '../../app/bootstrap.dart';
 import '../../app/router.dart';
 import '../../app/routes.dart';
 import '../../core/theme/keys.dart';
-import '../../design_system/widgets/vv_toast.dart';
 import '../../domain/models/connection.dart';
 import '../../design_system/widgets/bottom_dock.dart';
 import '../../providers.dart';
@@ -90,23 +89,29 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage>
 
   /// 测试钩子：模拟「保存了一条新连接」。
   ///
-  /// 为什么公开：TC-083 要断言的是**保存后的定位动效**，而保存本身属于
-  /// PR5 的 `edit_sheet`。没有这个入口，测试只能等 PR5 才有得测，
-  /// 而定位逻辑今天就已经写完了。
+  /// 为什么公开：TC-083 要断言的是**保存后的定位动效**（D8），而当时的保存
+  /// 本身还没接上。接上之后走的是同一个 [_revealSaved]，两条路不会分叉。
   @visibleForTesting
-  void debugSimulateSave(String id) {
-    final view = ref.read(libraryViewProvider);
-    final index = view.rows.indexWhere(
-      (r) => r is ConnectionRowItem && r.connection.id == id,
-    );
+  void debugSimulateSave(String id) => _revealSaved(id);
+
+  /// 保存后定位（D8）：按 id 取行下标，滚过去 + 高亮 1.5s。
+  void _revealSaved(String id) {
+    final index = ref.read(libraryViewProvider).rowIndexOf(id);
     if (index < 0) return;
     revealAndHighlight(id, rowIndex: index);
   }
 
+  /// `+` 新增：保存成功 → 定位并高亮刚建的那条（D8）；取消则什么都不做。
+  Future<void> _addManual() async {
+    final id = await ConnectionActions.addManual(context);
+    if (id == null || !mounted) return;
+    _revealSaved(id);
+  }
+
   /// 行尾 ⋮：编辑 / 删除。
   ///
-  /// 编辑仍是「还没做」，但它现在给一句明确提示而不是干脆不渲染菜单——
-  /// 删除必须先可达（用户目前只能进详情页才能删掉一条记录）。
+  /// 编辑走 `edit_sheet`（与详情页 ⋮、`+` 同一份），保存后按**同一个 id**
+  /// 定位高亮；删除走与详情页共用的 `deleteConnection`。
   Future<void> _openRowMenu(BuildContext context, Connection c) async {
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -133,7 +138,9 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage>
     );
     if (!context.mounted) return;
     if (action == 'edit') {
-      VvToast.show(context, message: '编辑将在后续版本开放');
+      final id = await ConnectionActions.edit(context, c);
+      if (id == null || !mounted) return; // 取消：保持原样，不定位
+      _revealSaved(id);
       return;
     }
     if (action == 'delete') {
@@ -225,7 +232,7 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage>
     return LibraryEmptyState(
       onPveDirect: () => context.push(Routes.pve),
       onOpenVv: _openVv,
-      onAddManual: () => ConnectionActions.addManual(context),
+      onAddManual: _addManual,
     );
   }
 
@@ -245,7 +252,7 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage>
           filter: filter,
           onFilterChanged: (next) =>
               ref.read(connectionsFilterProvider.notifier).select(next),
-          onAdd: () => ConnectionActions.addManual(context),
+          onAdd: _addManual,
         ),
         Expanded(
           child: view.isFilteredEmpty

@@ -19,6 +19,7 @@ import '../../domain/models/connection.dart';
 import '../../domain/ports/vv_file_source.dart';
 import '../../providers.dart';
 import '../connection_detail/detail_actions.dart';
+import '../edit_sheet/edit_sheet_open.dart';
 
 /// 首页可触发的动作集合。
 ///
@@ -43,14 +44,17 @@ abstract final class ConnectionActions {
     context.push(Routes.detail(c.id));
   }
 
-  /// `+`：手动新增弹层挂载点。
+  /// `+`：手动新增弹层（`edit_sheet` 的**新增**形态，无连接传入）。
   ///
-  /// 完整的 `edit_sheet`（全高弹层、逐字段校验、丢弃确认）是 **PR5** 的
-  /// `features/edit_sheet/edit_sheet.dart`。本任务按要求只留挂载点：
-  /// 一条明确提示，而不是静默无反应——静默会让用户以为按钮坏了。
-  static void addManual(BuildContext context) {
-    VvToast.show(context, message: '手动新增将在后续版本开放');
-  }
+  /// 返回保存后的新连接 id（取消 = null）。返回值不是给提示用的——toast 已在
+  /// [openEditSheet] 里弹过；页面拿 id 做 D8 的「保存后定位并高亮 1.5s」，
+  /// 而那条新记录的 id 只有弹层知道。
+  static Future<String?> addManual(BuildContext context) =>
+      openEditSheet(context);
+
+  /// 行尾 ⋮「编辑」：同一个 `edit_sheet`，带上被编辑的连接（**同 id 保存**）。
+  static Future<String?> edit(BuildContext context, Connection c) =>
+      openEditSheet(context, connection: c);
 
   /// 「打开 .vv」：选文件 → 交给深链解析 → 落详情。
   ///

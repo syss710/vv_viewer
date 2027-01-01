@@ -129,12 +129,19 @@ class TicketSession {
   ///
   /// 放在这里而不是编排器上：它只是「本会话的记录 + 一张票 + 现在」的纯函数，
   /// 三个入参里有两个本来就是本类的字段。
-  TicketBand? bandOf({required IssuedTicket? ticket, required DateTime now}) =>
-      TicketStateMachine.bandOf(
-        connection: connection,
-        ticket: ticket,
-        now: now,
-      );
+  ///
+  /// [preflight] 由编排器按 `Settings.ticketPreflight` 传进来（见
+  /// [TicketStateMachine.bandOf]）。本类不自己读设置——它不依赖任何 store。
+  TicketBand? bandOf({
+    required IssuedTicket? ticket,
+    required DateTime now,
+    bool preflight = true,
+  }) => TicketStateMachine.bandOf(
+    connection: connection,
+    ticket: ticket,
+    now: now,
+    preflight: preflight,
+  );
 
   /// 跨档去重用的变化签名。
   ///
@@ -155,11 +162,14 @@ class TicketSession {
   }
 
   /// 本会话此刻的状态（唯一真源是 [TicketStateMachine]）。
+  ///
+  /// [preflight] 同 [bandOf]：决定 5–15s 这段落在 `prefetch` 还是 `expiring`。
   TicketState resolve({
     required IssuedTicket? ticket,
     required bool fetching,
     required PveError? failure,
     required DateTime now,
+    bool preflight = true,
   }) => TicketStateMachine.resolve(
     connectionId: connection.id,
     connection: connection,
@@ -167,6 +177,7 @@ class TicketSession {
     fetching: fetching,
     failure: failure,
     now: now,
+    preflight: preflight,
   );
 
   /// 会话彻底结束：停表 + 关闭广播。

@@ -27,9 +27,14 @@ import 'edit_sheet_fields.dart';
 
 /// 打开编辑弹层。[connection] 为 null 表示新增。
 ///
-/// 返回 true 表示已保存（调用方据此弹 toast / 定位高亮），null = 取消。
-Future<bool?> showEditSheet(BuildContext context, {Connection? connection}) {
-  return showModalBottomSheet<bool>(
+/// 返回**保存后的连接 id**（新增时是新生成的 ULID），null = 取消。
+/// 返回 id 而不是 `true`：调用方拿到 id 才能做 D8 的「保存后定位并高亮
+/// 1.5s」——新增出来的那条 id 只有弹层自己知道。
+Future<String?> showEditSheet(
+  BuildContext context, {
+  Connection? connection,
+}) {
+  return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     // 必须走根导航器：弹层里还会弹「丢弃确认」对话框，子导航器会让关闭迷路。
@@ -100,13 +105,19 @@ class _EditSheetState extends ConsumerState<EditSheet> {
     final now = ref.read(clockProvider).now();
     try {
       final source = widget.connection;
+      // 保存后的 id：新增走新生成的 ULID，编辑**仍是同一个 id**（走 replace，
+      // 不新建一条——TC-097 的后半句）。
+      final String savedId;
       if (source == null) {
-        await repo.upsert(_newConnection(_draft.normalized(), now));
+        final created = _newConnection(_draft.normalized(), now);
+        await repo.upsert(created);
+        savedId = created.id;
       } else {
         await repo.replace(source.id, applyDraft(source, _draft));
+        savedId = source.id;
       }
       if (!mounted) return;
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop(savedId);
     } catch (_) {
       // 写库失败：**不关弹层、不清输入**。用户改个名字就能重试，
       // 关掉弹层等于让他把刚填的东西再敲一遍。

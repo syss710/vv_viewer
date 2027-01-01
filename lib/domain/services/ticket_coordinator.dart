@@ -1,16 +1,13 @@
 /// 票据编排（`03-backend-data §5`）：取票、缓存、并发去重、状态广播。
 ///
 /// 纯 Dart，禁止 import flutter/io/http（G7 / L2）。时间一律走注入的 [Clock]
-/// （G11 禁 `DateTime.now()`），于是「余 14s」「恰 10.000s」这类边界能被
-/// `FakeClock` 精确构造，而不是靠真等 30 秒。
+/// （G11 禁 `DateTime.now()`），于是「余 14s」这类边界能被 `FakeClock` 精确构造。
 ///
 /// 状态规则在 `ticket_state_machine.dart`（纯函数），计时器判据在
-/// `countdown_policy.dart`。本文件只负责三件**有状态**的事：
-///
-/// **1. 并发去重**：同 id 的重复调用复用同一 Future——连点两下主按钮，
-/// PVE 只会被打一次（TC-042）。
-/// **2. 跨档广播**：只有档位变化 / 开始取票 / 失败才 emit 新状态实例；每秒都
-/// emit 会让首页整张列表每秒重建（TC-053）。剩余秒数由 UI 层算。
+/// `countdown_policy.dart`。本文件只管三件**有状态**的事：
+/// **1. 并发去重**：同 id 的重复调用复用同一 Future（TC-042）。
+/// **2. 跨档广播**：只有档位变化 / 开始取票 / 失败才 emit 新状态实例；每秒
+/// 都 emit 会让首页整张列表每秒重建（TC-053）。剩余秒数由 UI 层算。
 /// **3. 计时器生命周期**：归零即停且不重启；无订阅者 / [invalidate] /
 /// [dispose] 时立刻取消（TC-040 / TC-048）。
 library;
@@ -41,67 +38,72 @@ class TicketCoordinator {
     required CredentialStore credentials,
     required Clock clock,
     Duration tickInterval = const Duration(seconds: 1),
+    bool Function()? preflight,
   }) : _fetcher = TicketFetcher(api: api, credentials: credentials),
        _clock = clock,
-       _tickInterval = tickInterval;
+       _tickInterval = tickInterval,
+       _preflight = preflight ?? (() => true);
 
   final TicketFetcher _fetcher;
   final Clock _clock;
   final Duration _tickInterval;
 
+  /// `Settings.ticketPreflight` 的读取器（W6.2），默认恒 `true`。
+  /// 传**函数**而非 bool 快照：开关翻转后不该重建本编排器（它持有票据缓存）。
+  final bool Function() _preflight;
+
+  /// 当前预检开关的取值。
+  bool get preflightEnabled => _preflight();
+
+  /// 启动所需的最小剩余量（15s / 5s），缓存与档位判据的唯一来源。
+  Duration get _launchThreshold =>
+      TicketPolicy.launchThreshold(preflight: _preflight());
+
   /// `connectionId → 上一次成功取到的新票`。
   final Map<String, IssuedTicket> _cache = {};
 
-  /// 并发去重：同 id 的重复请求复用同一个 Future。
+  /// 并发去重：同 id 的请求复用同一个 Future。
   final Map<String, Future<IssuedTicket>> _inflight = {};
 
-  /// 上次失败原因。成功或 [invalidate] 时清除，**不写进 [_cache]**
-  /// ——否则失败结论会被当成第二个真源（TC-051）。
+  /// 上次失败原因。成功 / [invalidate] 时清除，不写进 [_cache]（TC-051）。
   final Map<String, PveError> _failures = {};
 
-  /// 「代」：[invalidate] 递增。在飞请求落地时若代已变就不写缓存——
-  /// 否则「退出页面后旧请求落地」会把刚清掉的缓存又填回来。
+  /// 「代」：[invalidate] 递增。在飞落地时代已变就不写缓存。
   final Map<String, int> _generation = {};
 
   final Map<String, TicketSession> _sessions = {};
 
-  /// 当前处于「每秒倒计时」的会话数。测试据此断言「Expired / NeedsLogin 停表」
-  /// 与「autoDispose 后无 pending timer」（TC-040 / TC-048）。
+  /// 当前在跑倒计时的会话数（TC-040 / TC-048）。
   int get pendingTimerCount =>
       _sessions.values.where((s) => s.hasTimer).length;
 
-  /// 缓存里的票（测试 / 诊断用）。**不含失败结论**。
+  /// 缓存里的票（测试 / 诊断用）。
   IssuedTicket? cachedTicket(String connectionId) => _cache[connectionId];
 
   // ------------------------------------------------------------------ 取票 --
 
-  /// 确保拿到一张剩余 > [TicketPolicy.launchMinRemaining] 的票。
-  ///
-  /// 顺序即规格：**先看缓存余量，再看在飞请求**——反过来的话「缓存里还有 39s」
-  /// 会排到一次在飞的重取之后，那次若失败就把可用的票变成不可用。
-  /// 需要区分「拿到票」与「刚取票」的调用方用 [ensureFreshTicket]。
+  /// 确保拿到一张剩余 > 启动阈值的票（15s / 5s，见
+  /// [TicketPolicy.launchThreshold]）。顺序即规格：**先看缓存余量，再看在飞
+  /// 请求**，反过来会让可用的票排到一次可能失败的重取之后。
   Future<IssuedTicket> ensureFresh(Connection c) =>
       ensureFreshTicket(c).then((r) => r.ticket);
 
   /// 同 [ensureFresh]，但额外告知**这张票是不是本次真取回来的**（TC-050）。
-  ///
-  /// 判据只能是「有没有真发生过取票」，不能比 `issuedAt`——记录里的
-  /// `ticketIssuedAt` 是冗余位。见 [FreshTicket.fetched]。
+  /// 判据只能是「有没有真发生过取票」，不能比 `issuedAt`（那是冗余位）。
   Future<FreshTicket> ensureFreshTicket(Connection c) {
-    // 与 watch 同样登记 session：`bandOf` 先查 _sessions，只在 watch 建的话
-    // ensureFresh 之后（未 watch）调 bandOf 会恒为 null（TC-049/050 实测）。
+    // 与 watch 同样登记 session：只在 watch 建的话，ensureFresh 之后调
+    // bandOf 会恒为 null（TC-049/050 实测）。
     _sessions.putIfAbsent(c.id, () => TicketSession(c))
       ..connection = c
-      // 见 [TicketSession.activity]：取票是「这张票还有人要」的另一种说法。
+      // 取票是「这张票还有人要」的另一种说法。
       ..activity += 1;
     final cached = _cache[c.id];
     if (cached != null &&
-        cached.remainingAt(_clock.now()) > TicketPolicy.launchMinRemaining) {
+        cached.remainingAt(_clock.now()) > _launchThreshold) {
       return Future<FreshTicket>.value(FreshTicket(cached, fetched: false));
     }
     final pending = _inflight[c.id];
-    // 连点：复用同一次请求。对调用方而言这**不是**本次新取的票——它已经有
-    // 一个 owner 会去 upsert，第二个点击者不必重复写库。
+    // 连点：复用同一次请求。对调用方而言这**不是**本次新取的票。
     if (pending != null) {
       return pending.then((t) => FreshTicket(t, fetched: false));
     }
@@ -127,11 +129,10 @@ class TicketCoordinator {
     }).then((t) => FreshTicket(t, fetched: true));
   }
 
-  /// 一条连接的订阅者全部消失（`autoDispose` 释放、页面退出）。效果同
-  /// [invalidate]，两个名字只为标明调用点的意图差异（「作废」vs「没人看」）。
+  /// 订阅者全部消失。效果同 [invalidate]。
   void release(String connectionId) => invalidate(connectionId);
 
-  /// 清缓存 + 取消计时器 + 回到「无票」（退出页面 / 会话结束 / 凭据被删）。
+  /// 清缓存 + 取消计时器 + 回到「无票」。
   void invalidate(String connectionId) {
     _generation[connectionId] = (_generation[connectionId] ?? 0) + 1;
     _cache.remove(connectionId);
@@ -140,7 +141,7 @@ class TicketCoordinator {
     _emit(connectionId, force: true);
   }
 
-  /// 进程 / 容器级释放：清全部缓存、取消全部计时器、关闭全部广播。
+  /// 进程 / 容器级释放：清缓存、取消计时器、关闭广播。
   void dispose() {
     for (final session in _sessions.values) {
       session.close();
@@ -154,14 +155,11 @@ class TicketCoordinator {
 
   // ------------------------------------------------------------ 状态广播 --
 
-  /// 订阅一条连接的状态。同一 id 的多个订阅者（首页行 + 详情卡）**共用**一个
-  /// 广播与一个计时器：两处必须看到同一份状态（02-ux §5，TC-054）。
+  /// 订阅一条连接的状态。同 id 的多个订阅者**共用**一个广播与计时器（TC-054）。
   Stream<TicketState> watch(Connection c) {
     final session = _sessions.putIfAbsent(c.id, () => TicketSession(c))
       ..connection = c;
-    // 计数与延迟释放的判据在 [TicketSession.streamFor]。这里只给两个动作：
-    // 有订阅就按当前状态同步计时器；没人看了就停表，并**延迟一拍**决定
-    // 释不释放（理由见 [TicketSession.releaseWhenUnwatched]）。
+    // 计数与延迟释放的判据在 [TicketSession.streamFor]；这里只给两个动作。
     final stream = session.streamFor(
       onListen: () => _syncTimer(c.id),
       onUnwatched: () {
@@ -170,16 +168,13 @@ class TicketCoordinator {
       },
     );
     // BehaviorSubject 语义：**每个**新订阅者都要收到当前状态（TC-054/055）。
-    // broadcast 的 `onListen` 只在第一个订阅者触发，第二个永远收不到首值；
-    // 改成 watch 时调度一次 microtask emit——它在 listen 之后执行，于是新
-    // 订阅者总能收到当前值（签名去重管不到「首次送达」这件事）。
+    // broadcast 的 `onListen` 只在第一个订阅者触发；改成 watch 时调度一次
+    // microtask emit，它在 listen 之后执行，于是新订阅者总能收到当前值。
     scheduleMicrotask(() => _emit(c.id, force: true));
     return stream;
   }
 
   /// 回前台重算（TC-047 / A10）：**只按 `issuedAt` 重算，不重取票**。
-  /// 挂起期间不保证计时器继续跑，所以回前台必须主动重算一次；但「重算」与
-  /// 「重取」是两件事——后者会让用户一解锁就白打一次 PVE。
   void refresh(String connectionId) {
     if (!_sessions.containsKey(connectionId)) return;
     _syncTimer(connectionId);
@@ -187,13 +182,19 @@ class TicketCoordinator {
   }
 
   /// 当前档位（诊断与测试用）。非「有票」态返回 null。
+  /// `preflight` 现读设置：关掉预检后 5–10s 的票落 `expiring` 而非 `prefetch`，
+  /// 与 [ensureFresh] 同一阈值。
   TicketBand? bandOf(String connectionId) {
     final session = _sessions[connectionId];
     if (session == null) return null;
-    return session.bandOf(ticket: _cache[connectionId], now: _clock.now());
+    return session.bandOf(
+      ticket: _cache[connectionId],
+      now: _clock.now(),
+      preflight: preflightEnabled,
+    );
   }
 
-  /// 变化签名：只有它变了才 emit（跨档 / 开始取票 / 失败 / 失败清除）。
+  /// 变化签名：只有它变了才 emit。
   String _signatureOf(String cid) => _sessions[cid]!.signatureFor(
     band: bandOf(cid),
     fetching: _inflight.containsKey(cid),
@@ -206,6 +207,8 @@ class TicketCoordinator {
     fetching: _inflight.containsKey(connectionId),
     failure: _failures[connectionId],
     now: _clock.now(),
+    // 与 [bandOf] 同源：`_stateOf` 决定用户看到的档位标签。
+    preflight: preflightEnabled,
   );
 
   void _emit(String connectionId, {bool force = false}) {
@@ -217,15 +220,14 @@ class TicketCoordinator {
     if (!force && signature == session.signature) return;
     session.signature = signature;
     controller.add(_stateOf(connectionId));
-    // 状态变化必须同步计时器（NeedsLogin/Expired 停、Valid/Expiring 挂），
-    // 否则「凭据被删 → NeedsLogin」时表还在跑（TC-055）。_syncTimer 幂等。
+    // 状态变化必须同步计时器，否则「凭据被删 → NeedsLogin」时表还在跑
+    // （TC-055）。_syncTimer 幂等。
     _syncTimer(connectionId);
   }
 
   // ---------------------------------------------------------------- 计时器 --
 
-  /// 只有「有票且未过期」**且「确实有人在看」**才需要每秒重算；
-  /// 两个条件的理由见 [shouldRunCountdown]（TC-048 的核心）。
+  /// 「有票未过期」且「有人在看」才需要每秒重算（TC-048）。
   void _syncTimer(String connectionId) {
     final session = _sessions[connectionId];
     if (session == null) return;
