@@ -24,10 +24,18 @@ android {
         applicationId = "com.vvviewer.vv_viewer"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // 显式写 23 与 bVNC/common/pubkeyGenerator/remoteClientLib 保持一致；
+        // 不能用 flutter.minSdkVersion（Flutter 3.41 默认为 24，会导致模块间 minSdk 冲突）。
+        minSdk = 23
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // 仓库只带 arm64-v8a 的预编译 .so（app/src/main/jniLibs 121 个，remoteClientLib 却有 4 个 ABI）。
+        // 出多 ABI 包必现 UnsatisfiedLinkError，因此 MVP 只发 arm64。
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {

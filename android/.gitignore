@@ -1,11 +1,12 @@
-gradle-wrapper.jar
 /.gradle
 /captures/
-/gradlew
-/gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
 .cxx/
+
+# NOTE: gradlew / gradlew.bat / gradle/wrapper/gradle-wrapper.jar 必须入库。
+# Flutter 首次构建会向 android/ 注入这三件；注入后不得再加入 .gitignore，
+# 否则 CI 与新人克隆都会因 "No such file: android/gradlew" 而无法构建（PR1a 修复项 5）。
 
 # Remember to never publicly share your keystore.
 # See https://flutter.dev/to/reference-keystore

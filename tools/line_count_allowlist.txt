@@ -1,0 +1,15 @@
+# G8 单文件行数豁免清单
+#
+# 格式：<相对路径> <PR 归属> [说明]
+#   - 这些是 PR1a 之前既有的"存量"文件，超过 300 行限制。
+#   - PR1a 阶段冻结不增；随对应 PR 拆分归零后，从此清单删除。
+#   - 新增文件一律适用 ≤250 行，不接受豁免。
+#
+# 规则来源：04-dev-mgmt §3 G8「新增 ≤250 行；存量 ≤300 行；PR1 起豁免 6 文件，PR3/PR4 归零」
+
+lib/screens/viewer_screen.dart            PR3  589 行，随详情页/会话页拆分归零
+lib/screens/home_screen.dart              PR3  480 行，随 connections_page 重写删除
+lib/screens/pve_console_screen.dart       PR5  410 行，死代码，PR5 直接删除
+lib/screens/pve_spice_screen.dart         PR4  387 行，随 pve_direct_page 重写删除
+lib/services/pve_spice_service.dart       PR2  350 行，随 pve_api_client + TicketCoordinator 拆分
+lib/screens/console_screen.dart           PR5  339 行，死代码，PR5 直接删除
