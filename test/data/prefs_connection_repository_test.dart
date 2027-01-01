@@ -338,10 +338,12 @@ void main() {
   });
 
   group('设置', () {
-    test('默认 v2Write=false（行为同今日）', () async {
+    test('默认 v2Write=true（PR3 起写路径只有 v2）', () async {
+      // PR2 期间默认 false 是灰度手段；PR3 删掉 v1 写路径后 false 已无法
+      // 退回老实现，默认翻到 true。翻转/回滚演练见 docs/pr3-gate-b.md。
       final t = build();
       final s = await t.repo.readSettings();
-      expect(s.v2Write, isFalse);
+      expect(s.v2Write, isTrue);
       expect(s.trustSelfSigned, isTrue);
       expect(s.ticketPreflight, isTrue);
       await t.repo.dispose();

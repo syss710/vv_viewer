@@ -30,6 +30,12 @@ dependencies:
   # 纯 Dart（dart:io 无原生依赖），不影响 minSdk。原本已是 http/logger 的
   # 传递依赖，提升为直接依赖**不新增任何包体**，只是允许 lib/ 直接 import。
   crypto: ^3.0.7
+  # PR3 引入：3 路由（首页 / 详情 / 内嵌 SPICE）+ 深链收权（03-frontend-plan W4.1），
+  # 所有跳转经统一路由表，页面不再各自 Navigator.push。纯 Dart 实现，无原生代码，
+  # 不影响 minSdk、不增加 Kotlin 改动。
+  # 版本钉在 ^17.5.0：18.x 起要求 Dart ^3.12 / Flutter ≥3.44（当前 3.11.4 / 3.41.6
+  # 不满足），且会额外引入 material_ui / cupertino_ui 两个传递依赖。升级 Flutter 后再考虑。
+  go_router: ^17.5.0
   # sentry_flutter: ^8.0.0  # TODO: 需升级 Kotlin 到 2.1+ 才能使用
 
 dev_dependencies:

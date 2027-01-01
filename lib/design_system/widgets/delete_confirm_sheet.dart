@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/keys.dart';
 import '../../core/theme/vv_metrics.dart';
 import '../../core/theme/vv_text_styles.dart';
 import 'dialog_action_button.dart';
@@ -104,6 +105,13 @@ class _DeleteConfirmSheetState extends State<DeleteConfirmSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // GAP-1（P0）：弹层根节点的定位 key。没有它，测试只能靠
+                  // 「弹层里出现了某段文案」判断弹层开没开——而 G4 禁止
+                  // `find.text`，于是「删除确认链」在 UI 层就是零证据。
+                  const KeyedSubtree(
+                    key: ValueKey<String>(Keys.deleteSheet),
+                    child: SizedBox.shrink(),
+                  ),
                   // 拖拽条占位（与 VvSheet 视觉一致）
                   SizedBox(
                     height: 20,
@@ -138,6 +146,7 @@ class _DeleteConfirmSheetState extends State<DeleteConfirmSheet> {
                   if (hasPurge) ...[
                     const SizedBox(height: VVSpace.s3),
                     PurgeCredentialCheckbox(
+                      key: const ValueKey<String>(Keys.deletePurgeCred),
                       label: widget.purgeOptionLabel!,
                       value: _purge,
                       onChanged: (v) => setState(() => _purge = v),
@@ -148,6 +157,7 @@ class _DeleteConfirmSheetState extends State<DeleteConfirmSheet> {
                     children: [
                       Expanded(
                         child: DialogActionButton(
+                          key: const ValueKey<String>(Keys.deleteCancel),
                           label: widget.cancelLabel,
                           onTap: widget.deleting
                               ? null
@@ -160,6 +170,7 @@ class _DeleteConfirmSheetState extends State<DeleteConfirmSheet> {
                       const SizedBox(width: VVSpace.s2),
                       Expanded(
                         child: DialogActionButton(
+                          key: const ValueKey<String>(Keys.deleteConfirm),
                           label: widget.confirmLabel,
                           danger: true,
                           onTap: widget.deleting

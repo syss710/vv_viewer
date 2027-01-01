@@ -1,13 +1,56 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../core/theme/keys.dart';
+import '../domain/models/connection.dart';
+import '../domain/models/connection_type.dart';
+import '../domain/models/session_options.dart';
+import '../domain/services/natural_key.dart';
+import '../domain/services/strip_password.dart';
+import '../domain/services/ulid.dart';
 import '../models/vv_connection.dart';
 import '../parsers/vv_parser.dart';
 import '../providers.dart';
 import '../services/app_logger.dart';
 import '../services/pve_credential_service.dart';
 import '../services/pve_spice_service.dart';
-import 'embedded_spice_screen.dart';
+
+/// v1 `VVConnection` → v2 [Connection]。
+///
+/// 本页保留到 PR4（Q3-A），但 v1 写入口 `StorageService` 已随 W4.6 删除，
+/// 因此取票后记历史的动作改走 v2 仓库。映射口径与 `DeepLinkResolver`
+/// 的 `_toConnection` 一致：`rawContent` 存**脱敏副本**（`password=` 绝不入库），
+/// 然后 `normalize` 把带票据的 vvFile 升格为 `pve`——于是同一 VM 的重复取票
+/// 落在「节点 + VMID」维度合并，与旧 `saveConnection` 的 identityKey 去重等价。
+///
+/// `id` 用 `Ulid.generate(time: clock.now())`：本页只负责「刚取到票、还没进库」，
+/// 此时没有旧 id；命中同键时 `upsert` 保留旧 id（TC-026）。
+Connection connectionFromVv(VVConnection vv, {required DateTime now}) {
+  final content = vv.rawContent;
+  return normalize(
+    Connection(
+      id: Ulid.generate(time: now),
+      source: ConnectionSource.vvFile,
+      type: ConnectionType.fromString(vv.type.name),
+      title: vv.title,
+      host: vv.host,
+      port: vv.port,
+      tlsPort: vv.tlsPort,
+      proxy: vv.proxy,
+      rawContent: content == null ? null : stripPassword(content),
+      // v1 的三个重定向开关是 `bool?`（未设置态）；v2 `SessionOptions` 只有
+      // 非空 bool，`null` 落 false，与 `SessionOptions.fromJson` 口径一致。
+      options: SessionOptions(
+        fullscreen: vv.fullscreen,
+        usbRedir: vv.enableUsbredir ?? false,
+        smartcard: vv.enableSmartcard ?? false,
+        audio: vv.enableAudio ?? false,
+      ),
+      createdAt: now,
+    ),
+    now: now,
+  );
+}
 
 /// 从 PVE 直接取票据并连接 SPICE 的页面
 ///
@@ -131,9 +174,15 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
       final filePath = await PveSpiceService.saveToCache(vvContent, vmid);
       final connection = VVParser.parse(vvContent);
 
-      // 记进连接历史（同一 VM 按「节点 + VMID」归并，不会重复）
+      // 记进连接历史（同一 VM 按「节点 + VMID」归并，不会重复）。
+      //
+      // PR3 起写入口改成 v2 仓库：v1 `storageServiceProvider` 已随 W4.6 删除，
+      // 本页保留到 PR4（Q3-A），但不必再依赖 v1 存储层。`upsert` 按
+      // `naturalKey` 归并，语义与旧 `saveConnection` 的 identityKey 去重一致。
       try {
-        await ref.read(storageServiceProvider).saveConnection(connection);
+        await ref.read(connectionRepositoryProvider).upsert(
+          connectionFromVv(connection, now: ref.read(clockProvider).now()),
+        );
       } catch (e) {
         AppLogger.warn(LogTags.pve, 'failed to save history: $e');
       }
@@ -143,15 +192,18 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
       await PveCredentialService.save(_credentialKey, _passwordController.text);
 
       if (!mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => EmbeddedSpiceScreen(
-            connection: connection,
-            filePath: filePath,
-          ),
-        ),
-      );
+      // 启动交给 domain 端口（`sessionLauncherProvider`）：旧 `EmbeddedSpiceScreen`
+      // 是个「进页面就 initState 启动、成功即 pop」的壳，PR3 把它收敛成无 UI 的
+      // `SessionHandoff`。这里只需「按 `.vv` 文件启动」，等价于旧页的
+      // `launchEmbeddedSpiceWithFile(filePath)` 路径，且不再多压一层一次性路由。
+      final result = await ref
+          .read(sessionLauncherProvider)
+          .launchSessionWithFile(filePath);
+      if (result.success) {
+        if (mounted) Navigator.pop(context);
+      } else if (mounted) {
+        setState(() => _errorMessage = result.message ?? '启动失败');
+      }
     } on PveSpiceException catch (e) {
       if (mounted) {
         setState(() => _errorMessage = e.message);
@@ -171,7 +223,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('从 PVE 获取 SPICE 连接')),
+      appBar: AppBar(title: const Text('从 PVE 获取 SPICE 连接', key: Key(Keys.pvePageTitle))),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Form(
@@ -182,6 +234,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
               _buildExplanationCard(),
               const SizedBox(height: 16),
               TextFormField(
+                key: const Key(Keys.formFieldHost),
                 controller: _hostController,
                 decoration: const InputDecoration(
                   labelText: 'PVE 地址',
@@ -238,6 +291,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                key: const Key(Keys.formFieldPassword),
                 controller: _passwordController,
                 obscureText: !_showPassword,
                 decoration: InputDecoration(
@@ -256,6 +310,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
                 children: [
                   Expanded(
                     child: TextFormField(
+                      key: const Key(Keys.formFieldNode),
                       controller: _nodeController,
                       decoration: const InputDecoration(
                         labelText: '节点',
@@ -269,6 +324,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: TextFormField(
+                      key: const Key(Keys.formFieldVmid),
                       controller: _vmidController,
                       decoration: const InputDecoration(
                         labelText: 'VM ID',
@@ -287,6 +343,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                key: const Key(Keys.formFieldProxy),
                 controller: _proxyController,
                 decoration: const InputDecoration(
                   labelText: 'SPICE 代理地址（可留空）',
@@ -312,6 +369,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
               ],
               const SizedBox(height: 20),
               ElevatedButton.icon(
+                key: const Key(Keys.btnFetchConnect),
                 onPressed: _isLoading ? null : _connect,
                 icon: _isLoading
                     ? const SizedBox(
@@ -337,6 +395,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     return Card(
+      key: const Key(Keys.pveExplainCard),
       color: scheme.secondaryContainer,
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -368,6 +427,7 @@ class _PveSpiceScreenState extends ConsumerState<PveSpiceScreen> {
             if (ticket != null) ...[
               const SizedBox(height: 8),
               Text(
+                key: const Key(Keys.pveTicketNotice),
                 ticket.isExpired
                     ? '当前 .vv 的票据已过期（签发于 ${ticket.issuedAt}，'
                         'VM ${ticket.vmid} / 节点 ${ticket.node}）'

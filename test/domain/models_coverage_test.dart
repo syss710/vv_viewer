@@ -89,9 +89,12 @@ void main() {
   });
 
   group('Settings / SettingsPatch', () {
-    test('默认值：v2Write=false（MS3 出口标准的核心前提）', () {
+    test('默认值：v2Write=true（PR3 起写路径只有 v2）', () {
+      // PR2 期间默认 false，是为了「零页面改动」地灰度；PR3 删掉 v1 写路径
+      // （`StorageService`）后，false 已不可能退回老实现，默认必须为 true。
+      // 反转这一位的同时翻转开关语义，见 `docs/pr3-gate-b.md`。
       const s = Settings.defaults;
-      expect(s.v2Write, isFalse);
+      expect(s.v2Write, isTrue);
       expect(s.trustSelfSigned, isTrue);
       expect(s.ticketPreflight, isTrue);
       expect(s.themeMode, ThemeModeOption.system);

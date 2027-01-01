@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'data/session/platform_session_launcher.dart';
 import 'data/storage/connection_store.dart';
 import 'data/storage/keystore_credential_store.dart';
 import 'data/storage/prefs_connection_repository.dart';
@@ -12,8 +13,9 @@ import 'domain/models/pve_host.dart';
 import 'domain/models/settings.dart';
 import 'domain/ports/connection_repository.dart';
 import 'domain/ports/credential_store.dart';
+import 'domain/ports/session_launcher.dart';
+import 'domain/ports/vv_file_source.dart';
 import 'domain/services/clock.dart';
-import 'services/storage_service.dart';
 
 // =========================================================================
 // 时间与底层存储
@@ -64,16 +66,58 @@ final settingsStoreProvider = Provider<SettingsStore>((ref) {
 });
 
 /// v2 仓库。
+///
+/// **`v2Write` 开关在这里接线**（Gate B ③）。守卫以「每次写入现读一次」的
+/// 形式传入，而不是构造时快照：开关翻转后无需重建仓库，长连接页面也不必刷新。
+///
+/// 读的是 `settingsStoreProvider.read()`（同步读 prefs）而**不是**
+/// `settingsProvider`——后者由本 provider 派生（`readSettings()` 走仓库），
+/// 反向 watch 会形成循环依赖。`SettingsStore.read()` 是本 PR 明确对齐到
+/// `Settings.defaults` 的那一处，两者默认值同源。
 final connectionRepositoryProvider = Provider<ConnectionRepository>((ref) {
+  final settingsStore = ref.watch(settingsStoreProvider);
   final repo = PrefsConnectionRepository(
     store: ref.watch(connectionStoreProvider),
     hostStore: ref.watch(pveHostStoreProvider),
-    settingsStore: ref.watch(settingsStoreProvider),
+    settingsStore: settingsStore,
     credentials: ref.watch(credentialStoreProvider),
     clock: ref.watch(clockProvider),
+    writeEnabled: () => settingsStore.read().v2Write,
   );
   ref.onDispose(repo.dispose);
   return repo;
+});
+
+// =========================================================================
+// 会话与文件端口（PR3）
+// =========================================================================
+
+/// 会话启动端口。页面 **只依赖** [SessionLauncher] 接口（G7 / L1：
+/// `lib/features/**` 不得 import `data/`），实现注入在这里。
+///
+/// 测试里替换成 Fake：
+/// ```dart
+/// sessionLauncherProvider.overrideWithValue(FakeSessionLauncher())
+/// ```
+final sessionLauncherProvider = Provider<SessionLauncher>((ref) {
+  return const PlatformSessionLauncher();
+});
+
+/// `.vv` 内容读取端口。
+///
+/// **暂时抛 UnimplementedError**：实现类（`data/session/platform_vv_file_source.dart`）
+/// 由 PR3 W4.2 落地。在此之前任何 `ref.read(vvFileSourceProvider)` 都会显式报错，
+/// 而不是静默返回一个假实现——深链解析失败必须看得见（TC-109）。
+/// 测试与 W4.2 之后的生产装配都在 `main()` 里 override：
+/// ```dart
+/// vvFileSourceProvider.overrideWithValue(PlatformVvFileSource())
+/// ```
+final vvFileSourceProvider = Provider<VvFileSource>((ref) {
+  throw UnimplementedError(
+    'vvFileSourceProvider 尚未有实现类：等 PR3 W4.2 的 '
+    'data/session/platform_vv_file_source.dart 落地后在 main() 中 override，'
+    '测试用 FakeVvFileSource（读取失败分支见 TC-109）。',
+  );
 });
 
 // =========================================================================
@@ -109,20 +153,19 @@ final connectionByIdProvider = Provider.family<Connection?, String>((ref, id) {
   return null;
 });
 
-/// `v2Write` 开关的便捷读取。
+/// `v2Write` 开关。
 ///
-/// **PR2 期间默认 false**：为 true 才走 v2 仓库写入。
-/// 页面在开关为 false 时继续用 v1 的 [storageServiceProvider]，
-/// 于是「`v2Write=false` 行为同今日」成立。PR3 起默认 true，PR5 移除开关。
+/// **PR3 起默认 true**：`Settings.defaults.v2Write` 已切到 `true`，v1 写路径
+/// （`StorageService`）随本 PR 删除，因此这里读到的 false 只剩一种来源——
+/// 用户或旧版本 `prefs` 里显式写了 `v2Write=false`。
+///
+/// 语义（Gate B ③ 的翻转/回滚口径）：
+/// - `true` → 写入走 v2 仓库（`connectionRepositoryProvider`）；
+/// - `false` → **不写**（只读），用于「回滚演练」验证读路径不依赖 v1。
+///   注意 v1 写路径已不存在，false 不是「退回老实现」而是「停写」，
+///   详见 `docs/pr3-gate-b.md`。
+///
+/// PR5 移除本开关。
 final v2WriteEnabledProvider = Provider<bool>((ref) {
   return ref.watch(settingsProvider).valueOrNull?.v2Write ?? false;
-});
-
-// =========================================================================
-// v1 遗留（PR3 删除）
-// =========================================================================
-
-/// v1 存储服务。**PR3 将删除**，本 PR 保留以维持既有页面不改动。
-final storageServiceProvider = Provider<StorageService>((ref) {
-  return StorageService();
 });

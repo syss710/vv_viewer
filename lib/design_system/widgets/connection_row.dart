@@ -26,6 +26,7 @@ class ConnectionRow extends StatelessWidget {
     this.trailingLabel,
     this.chip,
     this.connGoState = ConnGoState.idle,
+    this.connectKey,
   });
 
   final String title;
@@ -46,6 +47,13 @@ class ConnectionRow extends StatelessWidget {
   final Widget? chip;
 
   final ConnGoState connGoState;
+
+  /// 圆钮的定位 key（形如 `k_connection_go_<id>`）。
+  ///
+  /// 由调用方传入而不是在这里包一层 `ValueKey`：设计系统不认识业务 key
+  /// 常量（G7-L3），也拿不到连接 id。A1 / TC-077 必须能单独定位圆钮，
+  /// 否则「点圆钮只触发一次」这条断言没有落点。
+  final Key? connectKey;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +133,7 @@ class ConnectionRow extends StatelessWidget {
                 if (onConnect != null) ...[
                   const SizedBox(width: 10),
                   ConnGoButton(
+                    key: connectKey,
                     state: connGoState,
                     onTap: onConnect,
                     semanticLabel: '连接到 $title',

@@ -14,4 +14,4 @@ flutter_svg  # PR1b 渲染 21 枚设计稿 SVG（03-ui-design §4 方案 A）。
 crypto  # PR2 证书 SHA-256 指纹记账（03-backend-data §6 / cert_fingerprints）。纯 Dart，无原生代码，不影响 minSdk；原为传递依赖（经 http/logger），提升为直接依赖**零包体增量**
 
 # ---- PR3（S3 导航）----
-# go_router  # 待 PR3 引入：3 路由 + 深链收权（03-frontend-plan W4.1）。纯 Dart
+go_router  # PR3 3 路由（首页/详情/内嵌 SPICE）+ 深链收权（03-frontend-plan W4.1），钉 ^17.5.0（18.x 需 Dart ^3.12/Flutter ≥3.44）。纯 Dart，无原生代码；不影响 minSdk（无 android/ios 平台目录，不加 Kotlin）。APK 估算 +150–250 KB（lib 源码 320 KB / 13.5k 行，tree-shake 后），传递依赖 meta/collection/logging 均已在 lock 中零新增

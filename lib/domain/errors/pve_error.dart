@@ -192,4 +192,11 @@ final class Unknown extends PveError {
 
   @override
   String get messageKey => 'err.unknown';
+
+  /// 脱敏描述：**不打 originalCode 原文**。基类 toString 承诺「绝不包含
+  /// host / username / 票据 / 密码」，而 [code] 在 Unknown 上返回 originalCode，
+  /// 沿用基类实现会把上游传进来的响应片段/uri 原样带进日志（R04）。originalCode
+  /// 仅供「复制诊断」经 LogRedactor 脱敏后使用，不直接进 toString。
+  @override
+  String toString() => 'Unknown(retryable=$retryable, hasCode=${originalCode != null})';
 }

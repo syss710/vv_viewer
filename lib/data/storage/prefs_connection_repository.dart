@@ -44,6 +44,20 @@ class PrefsConnectionRepository implements ConnectionRepository {
   final CredentialStore _credentials;
   final Clock _clock;
 
+  /// 写开关（`v2Write`）。`false` 时**所有写入变为空操作**，读路径不受影响。
+  ///
+  /// **为什么守卫放在仓库层而不是每个页面各判一次**：写入点有 4 处
+  /// （深链 upsert / 会话密码回写 / 详情页删除 / PVE 取票记历史），
+  /// 页面各判一次意味着「新增一处写入就多一处可能漏判」。放在唯一的写入口，
+  /// 开关才真的能作为**回滚手段**成立——这正是 Gate B ③ 要演练的东西。
+  ///
+  /// 语义说明（重要，不要误读）：PR3 删掉 v1 写路径（`StorageService`）后，
+  /// `false` 不再是「退回老实现」，而是「**停写**」。回滚演练验证的是
+  /// 「关掉写入后 App 仍可读、可连、不崩」，不是「数据写回 v1 格式」。
+  final bool Function() _writeEnabled;
+
+  bool get _canWrite => _writeEnabled();
+
   /// 内存真源 + 变更广播。
   final ConnectionMemoryStore _mem = ConnectionMemoryStore();
 
@@ -58,11 +72,15 @@ class PrefsConnectionRepository implements ConnectionRepository {
     required SettingsStore settingsStore,
     required CredentialStore credentials,
     required Clock clock,
+    // 默认恒 true：直接 `new` 出来的仓库（单测、脚本）行为不变。
+    // 只有 `providers.dart` 会传真实的 `v2Write` 读取函数。
+    bool Function()? writeEnabled,
   }) : _store = store,
        _hostStore = hostStore,
        _settingsStore = settingsStore,
        _credentials = credentials,
-       _clock = clock;
+       _clock = clock,
+       _writeEnabled = writeEnabled ?? (() => true);
 
   // ---------------------------------------------------------------- 读取
 
@@ -104,6 +122,12 @@ class PrefsConnectionRepository implements ConnectionRepository {
 
   @override
   Future<UpsertResult> upsert(Connection connection) => _mutate(() async {
+    final id = connection.id;
+    // 停写：返回 `merge(id)` 而非抛错——调用方（深链）拿到 id 才能继续导航，
+    // 而导航用的正是「内存里已有 / 即将写入」的那条记录。不写盘但**不改行为**，
+    // 这是回滚演练要的表现（App 不崩、可读、可连）。
+    if (!_canWrite) return UpsertResult.merge(id);
+
     final normalized = normalize(connection, now: _clock.now());
     final existingId = _mem.findIdByKey(naturalKey(normalized));
     if (existingId == null) {
@@ -119,6 +143,7 @@ class PrefsConnectionRepository implements ConnectionRepository {
   @override
   Future<void> delete(String id, {bool deleteCredentials = true}) =>
       _mutate(() async {
+        if (!_canWrite) return;
         final c = _mem.get(id);
         if (c == null) return;
         _mem.remove(id);
@@ -133,6 +158,7 @@ class PrefsConnectionRepository implements ConnectionRepository {
 
   @override
   Future<void> touch(String id, {DateTime? at}) => _mutate(() async {
+    if (!_canWrite) return;
     final c = _mem.get(id);
     if (c == null) return;
     // 只改 lastUsedAt，createdAt 不动，不碰 Keystore。
@@ -142,6 +168,7 @@ class PrefsConnectionRepository implements ConnectionRepository {
 
   @override
   Future<void> replace(String id, Connection next) => _mutate(() async {
+    if (!_canWrite) return;
     final old = _mem.get(id);
     if (old == null) return;
 

@@ -100,4 +100,9 @@ class LogTags {
   static const String pve = 'Pve';
   static const String storage = 'Storage';
   static const String migration = 'Migration';
+
+  /// 路由与 bootstrap（W4.1）。与 [migration] 分开：迁移日志要能在
+  /// `flutter logs` 里单独过滤出来核对耗时与失败码。
+  static const String router = 'Router';
+  static const String bootstrap = 'Bootstrap';
 }

@@ -7,7 +7,7 @@ import 'key_value_store.dart';
 /// - `schema_version`：迁移版本标记（由迁移器写，本类只读）
 /// - `theme_mode`：`system` / `light` / `dark`
 /// - `trust_self_signed`：bool
-/// - `v2_write`：bool，**PR2 核心开关**
+/// - `v2_write`：bool，**PR2 核心开关**（PR3 起默认 true）
 /// - `ticket_preflight`：bool
 class SettingsStore {
   static const String schemaVersionKey = 'schema_version';
@@ -20,13 +20,19 @@ class SettingsStore {
 
   SettingsStore({required KeyValueStore prefs}) : _prefs = prefs;
 
-  /// 读取设置。缺失项落默认值（`v2Write` 默认 false）。
+  /// 读取设置。缺失项落 [Settings.defaults] 的值。
+  ///
+  /// **默认值必须从 `Settings.defaults` 取，不能就地写死**：PR3 把
+  /// `Settings.defaults.v2Write` 翻成 true，若这里仍硬编码 false，
+  /// 开关的实际生效值就永远是 false——`Settings.defaults` 的翻转成了摆设，
+  /// 而 Gate B ③ 的「翻转演练」会变成「翻转一个没人读的常量」。
   Settings read() {
+    const d = Settings.defaults;
     return Settings(
       themeMode: _readThemeMode(),
-      trustSelfSigned: _readBool(trustSelfSignedKey, true),
-      v2Write: _readBool(v2WriteKey, false),
-      ticketPreflight: _readBool(ticketPreflightKey, true),
+      trustSelfSigned: _readBool(trustSelfSignedKey, d.trustSelfSigned),
+      v2Write: _readBool(v2WriteKey, d.v2Write),
+      ticketPreflight: _readBool(ticketPreflightKey, d.ticketPreflight),
     );
   }
 

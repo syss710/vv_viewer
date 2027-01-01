@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vv_viewer/core/theme/keys.dart';
 import 'package:vv_viewer/core/theme/vv_metrics.dart';
 import 'package:vv_viewer/core/theme/vv_theme.dart';
 import 'package:vv_viewer/design_system/widgets/confirm_dialog.dart';
@@ -82,7 +83,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey<String>('probe_open')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('取消'));
+      await tester.tap(find.byKey(const ValueKey<String>(Keys.deleteCancel)));
       await tester.pumpAndSettle();
 
       expect(resolved, isTrue);
@@ -227,9 +228,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DeleteConfirmSheet), findsOneWidget);
-      expect(find.text('此操作不可撤销，删除后需重新添加。'), findsOneWidget);
+      // G4：定位一律走 key。正文的「不可撤销」由下面的 `assertIrreversible`
+      // 单测守着（纯函数断言，不需要在 widget 树里找文字）。
+      expect(
+        find.byKey(const ValueKey<String>(Keys.deleteSheet)),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('删除'));
+      await tester.tap(find.byKey(const ValueKey<String>(Keys.deleteConfirm)));
       await tester.pumpAndSettle();
 
       expect(result, isNotNull);
