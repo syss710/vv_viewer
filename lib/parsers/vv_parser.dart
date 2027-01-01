@@ -1,3 +1,4 @@
+import '../domain/services/strip_password.dart';
 import '../models/connection_type.dart';
 import '../models/vv_connection.dart';
 import '../services/app_logger.dart';
@@ -129,11 +130,30 @@ class VVParser {
       enableSmartcard: enableSmartcard,
       enableAudio: enableAudio,
       deleteThisFile: deleteThisFile,
-      rawContent: content,
+      // **rawContent 存脱敏副本**（F1 / R04 安全红线）。
+      //
+      // v1 原样保存全文，于是 `password=` 行跟着记录一起落盘：
+      // 即使 `password` 字段被删，明文仍在 rawContent 里。
+      // 剥掉该行后，其余键与注释原样保留（用户可能要看原始的 title/proxy）。
+      rawContent: stripPassword(content),
     );
   }
 
-  static String generate(VVConnection connection) {
+  /// 生成 `.vv` 文本。
+  ///
+  /// **`password` 不参与生成**（R04 安全红线）。
+  ///
+  /// v1 会把 `connection.password` 回写成 `password=` 行——这等于每次导出
+  /// 都在磁盘上写一份明文。v2 的口径是：`.vv` 文件里**永远不出现密码**，
+  /// 需要密码时由内嵌 aSPICE 从 Keystore 取（`launchEmbeddedSpice` 走
+  /// `{host,port,tlsPort,password,title}` 参数，不经文件）。
+  ///
+  /// 若确有必须写进文件的场景（例如用户手动导出供第三方客户端使用），
+  /// 显式传 [includePassword] 并自行承担明文落盘风险——默认关闭。
+  static String generate(
+    VVConnection connection, {
+    bool includePassword = false,
+  }) {
     final buffer = StringBuffer();
     buffer.writeln('[virt-viewer]');
     buffer.writeln('type=${connection.type.name}');
@@ -146,7 +166,7 @@ class VVParser {
     if (connection.tlsPort != null) {
       buffer.writeln('tls-port=${connection.tlsPort}');
     }
-    if (connection.password != null) {
+    if (includePassword && connection.password != null) {
       buffer.writeln('password=${connection.password}');
     }
     if (connection.proxy != null) {

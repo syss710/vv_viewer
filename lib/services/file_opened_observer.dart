@@ -1,19 +1,21 @@
-import 'package:flutter/services.dart';
+import '../data/session/channel.dart';
 
 /// 监听文件打开事件
+///
+/// **PR2 说明**：通道常量已收敛到 `data/session/channel.dart`（G7/L4）。
 class FileOpenedObserver {
-  static const MethodChannel _channel = MethodChannel('com.vvviewer/spice');
-
   static void Function(String uri)? onFileOpened;
 
   static void initialize() {
-    _channel.setMethodCallHandler((call) async {
+    SpiceChannel.setCallHandler((call) async {
       if (call.method == 'onFileOpened') {
-        final uri = call.arguments['uri'] as String?;
+        final args = call.arguments;
+        final uri = args is Map ? args['uri'] as String? : null;
         if (uri != null && onFileOpened != null) {
           onFileOpened!(uri);
         }
       }
+      return null;
     });
   }
 }

@@ -92,25 +92,34 @@ if [ -x tools/gate.sh ] || [ -f tools/gate.sh ]; then
     fi
 fi
 
-# 3) G11 暂存区新增 print( / DateTime.now()
-HITS=$(git diff --cached -U0 -- 'lib/**/*.dart' 2>/dev/null \
-       | grep '^+' | grep -vE '^\+\+\+' \
-       | grep -nE '\bprint\(|DateTime\.now\(\)' || true)
-if [ -n "$HITS" ]; then
-    echo "提交被拒：暂存区新增 print( 或 DateTime.now()（G11）"
-    echo "$HITS" | head -5
-    echo "提示：日志用 core/log.dart 的 Log.*；时间用注入的 clock"
-    exit 1
+# 3) G11 新增 print( / DateTime.now() —— 委托 tools/gate.sh，不在此内联正则。
+# 曾内联过一份 `\bprint\(|DateTime\.now\(\)`，与 gate.sh 各自维护后漂移：
+# 内联版不排除注释行，于是注释里写「G11 禁止 print(」的说明文字会被判成违规；
+# 内联版也不认 clock.dart 的时钟单点豁免。检查逻辑只应有一份真源。
+if [ -x tools/gate.sh ] || [ -f tools/gate.sh ]; then
+    if ! bash tools/gate.sh G11 >/tmp/vv_precommit_g11.log 2>&1; then
+        echo "提交被拒：G11 新增 print( / DateTime.now()"
+        grep -vE '^(VV Viewer 门禁|---|$)' /tmp/vv_precommit_g11.log | head -12
+        echo "提示：日志用 core/log.dart 的 Log.*；时间用注入的 clock.now()"
+        exit 1
+    fi
 fi
 
 # 4) 明文密码兜底（R04：rawContent 里残留 password=）
+#
+# 两类合法豁免（必须在**上一行**写标记，标记不进落盘内容）：
+#   // migration-only  迁移解析 v1 原文时读出 password 字段
+#   // network-body    登录表单体，密码要发给 PVE（不是落盘）
+# 只认标记不认文件名：将来多一个漏点，仍会被拦下。
 LEAK=$(git diff --cached -U0 -- 'lib/**/*.dart' 2>/dev/null \
        | grep '^+' | grep -vE '^\+\+\+' \
-       | grep -E "password\s*=" | grep -vE 'migration-only' || true)
+       | grep -vE '^\+[[:space:]]*(///|//|\*)' \
+       | grep -E "password\s*=" \
+       | grep -vE 'migration-only|network-body' || true)
 if [ -n "$LEAK" ]; then
     echo "提交被拒：新增行疑似写入明文 password（R04）"
     echo "$LEAK" | head -5
-    echo "提示：确属迁移解析请在该行标注 // migration-only"
+    echo "提示：迁移解析标 // migration-only；登录表单体标 // network-body"
     exit 1
 fi
 
