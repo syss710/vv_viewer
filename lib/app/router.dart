@@ -5,7 +5,7 @@ import '../core/log.dart';
 import '../domain/models/connection.dart';
 import '../features/connection_detail/detail_page.dart';
 import '../features/connections/connections_page.dart';
-import '../screens/pve_spice_screen.dart';
+import '../features/pve_direct/pve_direct_page.dart';
 import 'routes.dart';
 
 /// 路由表与「一次性提示」之间的通道。
@@ -98,9 +98,11 @@ GoRouter createRouter({
       GoRoute(
         path: Routes.pve,
         name: Routes.pveName,
-        // PR4 替换为 PveDirectPage(fromId: state.uri.queryParameters['from'])。
-        // 用户拍板 Q3-A：旧页保留到 PR4，本 PR 只让 `/pve` 有路由可到。
-        builder: (context, state) => const PveSpiceScreen(),
+        // PR4（W5.3）：旧 `PveSpiceScreen` 已删（Q3-A）。新页吃 `?from=<id>`
+        // 做预填；拿不到 id 就是一张空表单，不弹错。
+        builder: (context, state) => PveDirectPage(
+          fromId: state.uri.queryParameters[Routes.queryFrom],
+        ),
       ),
     ],
   );

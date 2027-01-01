@@ -12,10 +12,13 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../app/deep_link.dart';
 import '../../app/routes.dart';
+import '../../core/strings/vv_strings.dart';
+import '../../core/theme/keys.dart';
 import '../../design_system/widgets/vv_toast.dart';
 import '../../domain/models/connection.dart';
 import '../../domain/ports/vv_file_source.dart';
 import '../../providers.dart';
+import '../connection_detail/detail_actions.dart';
 
 /// 首页可触发的动作集合。
 ///
@@ -82,6 +85,29 @@ abstract final class ConnectionActions {
     if (!context.mounted) return;
     final message = deepLinkFailureMessage(result, resolver);
     if (message != null) _show(context, message);
+  }
+
+  /// 行尾 ⋮ 的删除（PR4 W5.4：首页行 ⋮ 接删除）。
+  ///
+  /// 复用详情页那份确认弹层与仓库口（[deleteConnection] 是同一个实现）：
+  /// 两处各自写一遍「清不清密码」的判断，迟早会有一边忘掉
+  /// `deleteCredentials`，留下无人认领的凭据（TC-101）。
+  ///
+  /// **不 `go`**：本页就是连接库，删完留在原地即可；列表由
+  /// `connectionsProvider` 的下一帧自己刷新，多一次路由跳转只会闪一下。
+  static Future<void> delete(
+    BuildContext context,
+    WidgetRef ref,
+    Connection c,
+  ) async {
+    final deleted = await deleteConnection(context, ref, c);
+    if (!deleted || !context.mounted) return;
+    VvToast.show(
+      context,
+      message: kToastDeleted,
+      kind: VvToastKind.success,
+      keyValue: Keys.toastDeleted,
+    );
   }
 
   /// 一句提示。吞掉「不在树上」的情况：用户可能已经离开本页。

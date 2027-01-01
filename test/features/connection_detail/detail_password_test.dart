@@ -12,6 +12,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vv_viewer/design_system/widgets/vv_toast.dart';
 import 'package:vv_viewer/core/theme/keys.dart';
 import 'package:vv_viewer/domain/ports/credential_store.dart';
 
@@ -52,6 +53,9 @@ FakeCredentialStore seedCredentials({String? id}) {
 }
 
 void main() {
+  // toast 挂根 Overlay 且带 2s 自动隐藏 Timer，测试结束若不清理会 pending。
+  tearDown(() => VvToastQueue.instance.clear());
+
   group('TC-090 「复制连接信息」不含密码', () {
     testWidgets('复制后剪贴板文本不含密码值，且密码行显示掩码', (tester) async {
       final conn = detailPve();

@@ -99,6 +99,53 @@ Future<AppHarness> pumpApp(
   );
 }
 
+/// 把当前页面从树上换下来，但**保留 `ProviderScope`**——真实的「详情页 pop」。
+///
+/// ## 为什么不能用 `tester.pumpWidget(const SizedBox.shrink())`
+///
+/// 那会把**整棵树（含 `UncontrolledProviderScope`）**换掉，而 Riverpod 的
+/// `autoDispose` 释放依赖 `_UncontrolledProviderScopeElement` 的那一帧：
+///
+/// 1. 最后一个订阅者消失 → `scheduleProviderDispose` → `scheduler.flutterVsyncs`；
+/// 2. `_flutterVsync` 把任务存进 `_task`，然后用 `Future.microtask` 排
+///    `markNeedsBuild()`（`flutter_riverpod/src/framework.dart:330`）；
+/// 3. 下一帧 `build()` 里才 `_task?.call()` → `_performDispose()`（同文件 394）；
+/// 4. 元素一旦随整棵树 `unmount()`，它先把自己从 `flutterVsyncs` 里摘掉
+///    （同文件 387），第 3 步永远不会发生 → `onDispose` 不跑 →
+///    `TicketCoordinator.release` 不被调 → `Timer.periodic` 还挂着。
+///
+/// 实测过的两种表象：TC-048 断 `pendingTimerCount == 0` 直接红；
+/// TC-050 在**测试结束**时被框架的 `A Timer is still pending even after the
+/// widget tree was disposed.` 抓走（`binding.dart:2242` 的 `_verifyInvariants`
+/// 在 `runApp(Container(key: UniqueKey()))` 之后断，同样是整棵树换掉）。
+///
+/// 而生产里不会有「ProviderScope 和页面一起没」这件事：`main.dart` 的
+/// `ProviderScope` 跟着进程活着，用户退出详情页只是那一页离开 `Navigator`，
+/// 帧照常来。所以这里保留 scope、只把 `VvApp` 换成占位——与真实 pop 同形。
+///
+/// **这不是放宽断言**：释放仍然由 autoDispose 的**真实路径**触发，只是把
+/// 缺掉的那一帧补回来。若实现根本没写 `ref.onDispose(release)`，这里照样红。
+///
+/// 三次 `pump` 的理由：第 1 次跑掉 `Future.microtask` 里排的 `markNeedsBuild`
+/// 并画那一帧（`build()` 里执行 `_task()`），第 2 次吃掉 `_performDispose`
+/// 连锁释放（`detailViewProvider` → `ticketStateForDetailProvider` →
+/// `ticketStateProvider`）后可能再排的一帧，第 3 次保证
+/// `hasScheduledFrame == false` 是真的静下来了（台账 §1.4 的时序警告）。
+Future<void> unmountKeepingScope(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const SizedBox.shrink(),
+    ),
+  );
+  await tester.pump();
+  await tester.pump();
+  await tester.pump();
+}
+
 /// 只 pump 一个页面（不挂路由表），用于不关心导航的用例。
 ///
 /// 与 [pumpApp] 分开是因为 `VvApp` 会建 GoRouter，路由的重定向会在用例

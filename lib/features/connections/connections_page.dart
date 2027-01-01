@@ -6,6 +6,8 @@ import '../../app/bootstrap.dart';
 import '../../app/router.dart';
 import '../../app/routes.dart';
 import '../../core/theme/keys.dart';
+import '../../design_system/widgets/vv_toast.dart';
+import '../../domain/models/connection.dart';
 import '../../design_system/widgets/bottom_dock.dart';
 import '../../providers.dart';
 import 'connection_actions.dart';
@@ -99,6 +101,45 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage>
     );
     if (index < 0) return;
     revealAndHighlight(id, rowIndex: index);
+  }
+
+  /// 行尾 ⋮：编辑 / 删除。
+  ///
+  /// 编辑仍是「还没做」，但它现在给一句明确提示而不是干脆不渲染菜单——
+  /// 删除必须先可达（用户目前只能进详情页才能删掉一条记录）。
+  Future<void> _openRowMenu(BuildContext context, Connection c) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey<String>(Keys.menuEdit),
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('编辑'),
+              onTap: () => Navigator.of(ctx).pop('edit'),
+            ),
+            ListTile(
+              key: const ValueKey<String>(Keys.menuDelete),
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('删除'),
+              onTap: () => Navigator.of(ctx).pop('delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (action == 'edit') {
+      VvToast.show(context, message: '编辑将在后续版本开放');
+      return;
+    }
+    if (action == 'delete') {
+      if (!context.mounted) return;
+      await ConnectionActions.delete(context, ref, c);
+    }
   }
 
   /// 打开 `.vv`：先占住 2s 防重窗口，再交给动作层。
@@ -225,9 +266,10 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage>
                       ConnectionActions.open(context, row.connection),
                   onConnect: (row) =>
                       ConnectionActions.connect(context, row.connection),
-                  // ⋮ 菜单（编辑/删除）是 PR5 的 `edit_sheet` + 删除确认弹层，
-                  // 本任务不接：传 null → 行不渲染 ⋮，避免一个点了没反应的钮。
-                  onMenu: null,
+                  // ⋮ 菜单：删除已接（PR4 W5.4，走与详情页同一个确认弹层与
+                  // 仓库口）；编辑留到 PR5 的 `edit_sheet`，届时同一菜单挂上去。
+                  onMenu: (row) =>
+                      _openRowMenu(context, row.connection),
                 ),
         ),
         // Dock 恒在（筛选为空也在，02-ux §4.1）。

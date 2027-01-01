@@ -1,17 +1,21 @@
 /// 详情页顶部的**票据卡**：状态胶囊 + 进度条 + 倒计时。
 ///
-/// 为什么单独一个文件（G8）：本文件要处理 `TicketMeter` 的**秒级 tick 边界**，
+/// 为什么单独一个文件（G8）：本文件要处理倒计时的**秒级 tick 边界**，
 /// 注释比代码长；把它留在 `detail_page.dart` 会让页面文件变成一个
 /// 「票据怎么驱动」的讨论场所，而不是「页面怎么摆」。
 ///
-/// ## 每秒 tick 只重建这里（03-frontend-plan §3 / §5.5）
+/// ## 每秒 tick 只重建 [_TickingMeter] 一个节点（03-frontend-plan §3 / §5.5）
 ///
-/// `TicketMeter` 是唯一订阅时钟的叶子：`now` 由本组件用 `clockProvider`
-/// 每小时……不，是**每秒**推进一次（`Timer.periodic`，只在本卡挂载期间跑）。
-/// 页面与信息面板不随 tick 重建——否则 200% 字号下长列表会肉眼可见地卡。
+/// 订阅时钟的**只有** [_TickingMeter] → `TicketMeter` 这一对叶子：
+/// - `TicketState` 不携带剩余秒数（见 `ticket_state_machine.dart`），所以状态
+///   只在跨档时变一次，页面主体（信息面板 / 密码行 / 主按钮）不会被秒刷；
+/// - 秒级 `now` 存在 `ticketClockProvider` 里，由 [_TickingMeter] 自己的
+///   `Timer` 每秒推进。计时器归 State 管而不是归 provider：`autoDispose` 的
+///   销毁要等 Riverpod 的下一帧 vsync，页面退出后那一帧不一定来，widget 测试
+///   就会以「A Timer is still pending」红掉（TC-048 的前提）。
 ///
-/// 归零后**停 timer**（02-ux §5「Expired 停 tick」）：继续每秒 setState 一个
-/// 永远显示 `00:00` 的组件是纯浪费，且会让 `pumpAndSettle` 永远不 settle。
+/// 归零后**停 timer 且不重启**（02-ux §5「Expired 停 tick」）：继续每秒重建一个
+/// 恒为 `00:00` 的组件是纯浪费，也会让 `pumpAndSettle` 永不 settle。
 library;
 
 import 'dart:async';
@@ -43,68 +47,33 @@ class TicketCard extends ConsumerStatefulWidget {
   ConsumerState<TicketCard> createState() => _TicketCardState();
 }
 
-class _TicketCardState extends ConsumerState<TicketCard> {
-  /// tick 定时器。**由本 State 持有并 `dispose` 取消**（02-ux §5「Expired 停 tick」）。
-  ///
-  /// 为什么不用 `StreamProvider`：`autoDispose` 的销毁时机由 Riverpod 决定，
-  /// 与 widget 卸载不在同一帧——widget 测试结束时会留下「pending timer」断言。
-  /// 定时器的生命周期必须与「进度条在不在树上」严格一致，那就归 State 管。
-  Timer? _timer;
-
-  /// 当前时刻。初值取注入时钟（G11：禁 `DateTime.now()`）。
-  late DateTime _now = ref.read(clockProvider).now();
-
+class _TicketCardState extends ConsumerState<TicketCard>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _syncTimer();
-  }
-
-  @override
-  void didUpdateWidget(TicketCard old) {
-    super.didUpdateWidget(old);
-    // 票据换了（PR4 重取成功会给新的 issuedAt/ttl）→ 重算 tick 是否还需要。
-    if (old.view.issuedAt != widget.view.issuedAt ||
-        old.view.ttl != widget.view.ttl) {
-      _syncTimer();
-    }
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _timer = null;
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  /// 只有「带票且还没归零」才需要每秒推进；其余状态一律不启 timer。
-  void _syncTimer() {
-    final issuedAt = widget.view.issuedAt;
-    final ttl = widget.view.ttl;
-    final needsTick = issuedAt != null && ttl != null &&
-        issuedAt.add(ttl).isAfter(_now);
-
-    if (!needsTick) {
-      _timer?.cancel();
-      _timer = null;
-      return;
-    }
-    if (_timer != null) return;
-
-    // 间隔取 `meterTween`（1000ms）：`TicketMeter` 的宽度补间就是它，
-    // 两者对齐后进度条「追得上」秒数，不会一直滞后一帧。
-    _timer = Timer.periodic(AppDurations.nominal.meterTween, (_) {
-      if (!mounted) return;
-      final at = widget.view.issuedAt;
-      final life = widget.view.ttl;
-      final next = ref.read(clockProvider).now();
-      setState(() => _now = next);
-      // 剩余 ≤ 0 就停：`TicketMeter` 停在 `00:00`，之后不再重建。
-      if (at == null || life == null || !at.add(life).isAfter(next)) {
-        _timer?.cancel();
-        _timer = null;
-      }
-    });
+  /// 回前台：**重算，不重取**（TC-047 / A10）。
+  ///
+  /// 两件事，且只有这两件：
+  /// 1. 把秒级时钟对齐到「现在」——挂起期间 `Timer` 不保证还在跑，
+  ///    不对齐的话倒计时会停留在挂起那一刻的读数；
+  /// 2. 让编排器按 `issuedAt` 重算档位——`≤0` 就立刻变「已过期」。
+  ///
+  /// **不调 `ensureFresh`**：用户解锁一次就白打一次 PVE 是不可接受的。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    ref.read(ticketClockProvider.notifier).state = ref.read(clockProvider).now();
+    ref.read(ticketCoordinatorProvider).refresh(widget.connectionId);
   }
 
   @override
@@ -134,12 +103,7 @@ class _TicketCardState extends ConsumerState<TicketCard> {
           ),
           if (issuedAt != null && ttl != null) ...[
             const SizedBox(height: VVSize.meterTopGap),
-            TicketMeter(
-              key: const ValueKey<String>(Keys.detailTicketMeter),
-              issuedAt: issuedAt,
-              ttl: ttl,
-              now: _now,
-            ),
+            _TickingMeter(issuedAt: issuedAt, ttl: ttl),
           ],
           if (view.hintKey != null && view.hintText != null) ...[
             const SizedBox(height: VVSpace.s3),
@@ -165,9 +129,81 @@ class _TicketCardState extends ConsumerState<TicketCard> {
   };
 }
 
+/// **唯一**订阅秒级时钟的叶子：每秒只重建自己与里面的 `TicketMeter`。
+///
+/// 它同时是时钟的**驱动源**（`Timer` → `ticketClockProvider`），因为
+/// 「谁该被 tick」与「谁持有 timer」必须是同一个对象，否则两者生命周期一错位
+/// 就会留下悬空计时器（见文件头）。
+class _TickingMeter extends ConsumerStatefulWidget {
+  const _TickingMeter({required this.issuedAt, required this.ttl});
+
+  final DateTime issuedAt;
+  final Duration ttl;
+
+  @override
+  ConsumerState<_TickingMeter> createState() => _TickingMeterState();
+}
+
+class _TickingMeterState extends ConsumerState<_TickingMeter> {
+  Timer? _timer;
+
+  DateTime get _deadline => widget.issuedAt.add(widget.ttl);
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(_TickingMeter old) {
+    super.didUpdateWidget(old);
+    // 重取成功会换一个新 `issuedAt` → 表要重新挂上（旧的那次已归零停表）。
+    if (old.issuedAt != widget.issuedAt || old.ttl != widget.ttl) _syncTimer();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+    super.dispose();
+  }
+
+  /// 已归零 → 停表且不启；否则每秒推进一次。
+  void _syncTimer() {
+    if (!_deadline.isAfter(ref.read(clockProvider).now())) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    if (_timer != null) return;
+    // 间隔取 `meterTween`（1000ms）：`TicketMeter` 的宽度补间就是它，
+    // 两者对齐后进度条「追得上」秒数，不会一直滞后一帧。
+    _timer = Timer.periodic(AppDurations.nominal.meterTween, (_) {
+      if (!mounted) return;
+      final now = ref.read(clockProvider).now();
+      ref.read(ticketClockProvider.notifier).state = now;
+      if (!_deadline.isAfter(now)) {
+        _timer?.cancel();
+        _timer = null;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TicketMeter(
+      key: const ValueKey<String>(Keys.detailTicketMeter),
+      issuedAt: widget.issuedAt,
+      ttl: widget.ttl,
+      now: ref.watch(ticketClockProvider),
+    );
+  }
+}
+
 /// 票据卡的占位线（首帧、列表尚未就绪时用）。
 ///
-/// 与 `TicketCard` 分开是因为它**不需要 provider**：数据没到就挂占位，
+/// 与 [TicketCard] 分开是因为它**不需要 provider**：数据没到就挂占位，
 /// 挂了就等于「这条连接还不存在」，那是另一个分支。
 class TicketCardSkeleton extends StatelessWidget {
   const TicketCardSkeleton({super.key});

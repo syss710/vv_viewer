@@ -46,6 +46,12 @@ class FakeConnectionRepository implements ConnectionRepository {
   /// 置 true 后 [watchConnections] 返回一条立即报错的流。
   bool failStream = false;
 
+  /// 置 true 后 upsert / replace / delete 抛异常（模拟落盘失败）。
+  ///
+  /// TC-099 要断言「写库失败 → `k_err_save` 且弹层不关」，没有这个开关就只能
+  /// 去 mock 真实仓库的写队列，那会把一条 UI 用例变成数据层用例。
+  bool failWrites = false;
+
   /// upsert 调用计数与入参快照（TC-105 断言合并次数）。
   int upsertCount = 0;
   final List<Connection> upserted = [];
@@ -102,6 +108,7 @@ class FakeConnectionRepository implements ConnectionRepository {
 
   @override
   Future<UpsertResult> upsert(Connection connection) async {
+    if (failWrites) throw StateError('write failed');
     upsertCount++;
     upserted.add(connection);
     final existing = _connections.indexWhere((c) => c.id == connection.id);
@@ -131,6 +138,7 @@ class FakeConnectionRepository implements ConnectionRepository {
 
   @override
   Future<void> replace(String id, Connection next) async {
+    if (failWrites) throw StateError('write failed');
     final i = _connections.indexWhere((c) => c.id == id);
     if (i < 0) return;
     _connections[i] = next;

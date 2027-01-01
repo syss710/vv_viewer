@@ -42,6 +42,12 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  # PR4：TicketCoordinator 的计时/状态机测试用 `test` + FakeAsync，
+  # 而非 testWidgets——后者的 FakeAsync 与 broadcast stream 的 cancel
+  # 存在框架级死锁（PR4 探针实测：listen→cancel→pump 永不完成）。
+  # 本包已是 flutter_test 的传递依赖，提为显式 dev 依赖只为消除
+  # depend_on_referenced_packages，零包体增量（dev only）。
+  fake_async: ^1.3.3
 
 flutter:
   uses-material-design: true
