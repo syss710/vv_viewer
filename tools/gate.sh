@@ -160,21 +160,24 @@ g4() {
     fi
     local n
     n="$(count_find_text_dir "${existing[@]}")"
-    # 存量豁免：PR1a 基线（125 处）。PR3 起把 ALLOW_FIND_TEXT 调为 0。
-    local allow="${ALLOW_FIND_TEXT:-$BASE_FIND_TEXT}"
+    # PR3 起零容忍：默认允许值为 0，不再回退到 BASE_FIND_TEXT。
+    # BASE_FIND_TEXT（125）降级为历史记录，仅用于看趋势；PR1a 的存量豁免口径已废。
+    # 开发中想看存量收敛趋势（不作为门禁结论）：
+    #   ALLOW_FIND_TEXT=125 bash tools/gate.sh G4
+    local allow="${ALLOW_FIND_TEXT:-0}"
     if [[ $n -gt $allow ]]; then
         echo "${DIM}  出现位置（前 10 条）：${NC}"
         for d in "${existing[@]}"; do
             grep -rn 'find\.text(' "$d" --include='*.dart' 2>/dev/null | head -10 | sed 's/^/    /'
         done
         gate_fail G4 "find.text 计数 ${n} 超过允许值 ${allow}" \
-            "改用 find.byKey(k_*)；key 常量集中放 lib/core/l10n/keys.dart，命名 k_<scope>_<role>[_<param>]"
+            "改用 find.byKey(k_*)；key 常量集中放 lib/core/theme/keys.dart，命名 k_<scope>_<role>[_<param>]"
         return
     fi
     if [[ $n -eq 0 ]]; then
         gate_pass G4 "test/screens|test/features 下 find.text = 0"
     else
-        printf '%s\n' "${GREEN}✓ G4 PASS${NC}  find.text ${n} 处（存量豁免上限 ${allow}；PR3 起归零）"
+        printf '%s\n' "${GREEN}✓ G4 PASS${NC}  find.text ${n} 处（ALLOW_FIND_TEXT=${allow} 趋势模式，非门禁结论；默认口径须归零）"
     fi
 }
 
@@ -425,7 +428,7 @@ g11() {
     #     含该字面量，属假阳性；
     #   - `lib/domain/services/clock.dart`：`SystemClock.now()` 是**唯一**允许
     #     直接取系统时间的位置（时钟单点），禁掉它等于禁掉整个可注入时钟方案。
-    hits="$(git diff -U0 "$BASE_REF" -- 'lib/**/*.dart' ':!lib/domain/services/clock.dart' 2>/dev/null \
+    hits="$(git diff -U0 "$BASE_REF" -- 'lib/' ':!lib/domain/services/clock.dart' 2>/dev/null \
             | grep '^+' | grep -vE '^\+\+\+' \
             | grep -vE '^\+[[:space:]]*(///|//|\*)' \
             | grep -nE '\bprint\(|DateTime\.now\(\)' || true)"

@@ -1,193 +1,34 @@
-import '../domain/services/strip_password.dart';
-import '../models/connection_type.dart';
+/// `.vv` 解析器 **v1 兼容转发壳**。
+///
+/// 真源已迁至 `lib/domain/services/vv_parser.dart`（纯函数 `parseVv` /
+/// `parseVvFields` / `generateVv`）。
+///
+/// **为什么还留着**：PR3 的 W4.6 删掉了 `home_screen.dart` /
+/// `viewer_screen.dart` / `embedded_spice_screen.dart`，但 `lib/screens/`
+/// 的最后一个幸存页 `pve_spice_screen.dart`（保留到 PR4，Q3-A）与
+/// `lib/services/pve_spice_service.dart` 仍在用这个类；
+/// `test/parsers/vv_parser_test.dart`（21 条）也以本类为验收口径。
+/// PR5 删除 v1 模型时本文件一并删除。
+///
+/// **本文件不含任何解析逻辑**——`parse` / `generate` 都转调 domain 纯函数，
+/// 因此 PR2 的两条安全修复自动继承：
+/// 1. `parse().rawContent` 是 `stripPassword` 后的脱敏副本；
+/// 2. `generate()` 默认不写 `password=` 行。
+/// 不要在壳里重新实现这两条，否则两条实现会漂移。
+library;
+
+import '../domain/services/vv_parser.dart';
 import '../models/vv_connection.dart';
-import '../services/app_logger.dart';
 
 class VVParser {
-  static VVConnection parse(String content) {
-    if (content.isEmpty) {
-      AppLogger.warn(LogTags.vvParser, 'parse: empty content');
-      throw ArgumentError('VV file content is empty');
-    }
+  const VVParser._();
 
-    AppLogger.debug(LogTags.vvParser, 'parse: content length = ${content.length}');
+  /// 解析 `.vv` 文本。实现见 [parseVv]。
+  static VVConnection parse(String content) => parseVv(content);
 
-    final lines = content.split('\n');
-    String? type;
-    String? host;
-    int? port;
-    int? tlsPort;
-    String? password;
-    String? proxy;
-    String? title;
-    bool fullscreen = false;
-    bool? enableUsbredir;
-    bool? enableSmartcard;
-    bool? enableAudio;
-    bool? deleteThisFile;
-
-    // ignore: unused_local_variable
-    bool inVirtViewerSection = false;
-
-    for (final line in lines) {
-      final trimmed = line.trim();
-
-      if (trimmed.isEmpty) continue;
-
-      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-        inVirtViewerSection = trimmed.toLowerCase() == '[virt-viewer]';
-        continue;
-      }
-
-      // 即使不在 [virt-viewer] 部分，也尝试解析键值对（增加兼容性）
-      if (!trimmed.contains('=')) continue;
-
-      final parts = trimmed.split('=');
-      if (parts.length < 2) continue;
-
-      final key = parts[0].trim().toLowerCase();
-      final value = parts.sublist(1).join('=').trim();
-
-      switch (key) {
-        case 'type':
-          type = value;
-          break;
-        case 'host':
-          host = value;
-          break;
-        case 'port':
-          port = int.tryParse(value);
-          break;
-        case 'tls-port':
-        case 'tls_port':
-          tlsPort = int.tryParse(value);
-          break;
-        case 'password':
-          password = value;
-          break;
-        case 'proxy':
-          proxy = value;
-          break;
-        case 'title':
-          title = value;
-          break;
-        case 'fullscreen':
-        case 'toggle-fullscreen':
-          fullscreen = value == '1' || value.toLowerCase() == 'true';
-          break;
-        case 'enable-usbredir':
-        case 'enable_usbredir':
-          enableUsbredir = value == '1' || value.toLowerCase() == 'true';
-          break;
-        case 'enable-smartcard':
-        case 'enable_smartcard':
-          enableSmartcard = value == '1' || value.toLowerCase() == 'true';
-          break;
-        case 'enable-audio':
-        case 'enable_audio':
-          enableAudio = value == '1' || value.toLowerCase() == 'true';
-          break;
-        case 'delete-this-file':
-        case 'delete_this_file':
-          deleteThisFile = value == '1' || value.toLowerCase() == 'true';
-          break;
-      }
-    }
-
-    // 如果没有找到 type，默认使用 spice（因为 PVE 主要使用 spice）
-    if (type == null || type.isEmpty) {
-      type = 'spice';
-      AppLogger.debug(LogTags.vvParser, 'parse: type not found, defaulting to spice');
-    }
-
-    // 如果没有端口，使用默认端口
-    final connectionType = ConnectionType.fromString(type);
-    if (port == null && tlsPort == null) {
-      switch (connectionType) {
-        case ConnectionType.vnc:
-          port = 5900;
-          break;
-        case ConnectionType.spice:
-        case ConnectionType.unknown:
-          port = 5900;
-          break;
-      }
-      AppLogger.debug(LogTags.vvParser, 'parse: no port found, using default 5900');
-    }
-
-    AppLogger.info(LogTags.vvParser, 'parse: type=$type, host=$host, port=$port');
-
-    return VVConnection(
-      type: connectionType,
-      host: host,
-      port: port,
-      tlsPort: tlsPort,
-      password: password,
-      proxy: proxy,
-      title: title,
-      fullscreen: fullscreen,
-      enableUsbredir: enableUsbredir,
-      enableSmartcard: enableSmartcard,
-      enableAudio: enableAudio,
-      deleteThisFile: deleteThisFile,
-      // **rawContent 存脱敏副本**（F1 / R04 安全红线）。
-      //
-      // v1 原样保存全文，于是 `password=` 行跟着记录一起落盘：
-      // 即使 `password` 字段被删，明文仍在 rawContent 里。
-      // 剥掉该行后，其余键与注释原样保留（用户可能要看原始的 title/proxy）。
-      rawContent: stripPassword(content),
-    );
-  }
-
-  /// 生成 `.vv` 文本。
-  ///
-  /// **`password` 不参与生成**（R04 安全红线）。
-  ///
-  /// v1 会把 `connection.password` 回写成 `password=` 行——这等于每次导出
-  /// 都在磁盘上写一份明文。v2 的口径是：`.vv` 文件里**永远不出现密码**，
-  /// 需要密码时由内嵌 aSPICE 从 Keystore 取（`launchEmbeddedSpice` 走
-  /// `{host,port,tlsPort,password,title}` 参数，不经文件）。
-  ///
-  /// 若确有必须写进文件的场景（例如用户手动导出供第三方客户端使用），
-  /// 显式传 [includePassword] 并自行承担明文落盘风险——默认关闭。
+  /// 生成 `.vv` 文本。实现见 [generateVv]；默认不写 `password=`。
   static String generate(
     VVConnection connection, {
     bool includePassword = false,
-  }) {
-    final buffer = StringBuffer();
-    buffer.writeln('[virt-viewer]');
-    buffer.writeln('type=${connection.type.name}');
-    if (connection.host != null) {
-      buffer.writeln('host=${connection.host}');
-    }
-    if (connection.port != null) {
-      buffer.writeln('port=${connection.port}');
-    }
-    if (connection.tlsPort != null) {
-      buffer.writeln('tls-port=${connection.tlsPort}');
-    }
-    if (includePassword && connection.password != null) {
-      buffer.writeln('password=${connection.password}');
-    }
-    if (connection.proxy != null) {
-      buffer.writeln('proxy=${connection.proxy}');
-    }
-    if (connection.title != null) {
-      buffer.writeln('title=${connection.title}');
-    }
-    buffer.writeln('fullscreen=${connection.fullscreen ? '1' : '0'}');
-    if (connection.enableUsbredir != null) {
-      buffer.writeln('enable-usbredir=${connection.enableUsbredir! ? '1' : '0'}');
-    }
-    if (connection.enableSmartcard != null) {
-      buffer.writeln('enable-smartcard=${connection.enableSmartcard! ? '1' : '0'}');
-    }
-    if (connection.enableAudio != null) {
-      buffer.writeln('enable-audio=${connection.enableAudio! ? '1' : '0'}');
-    }
-    if (connection.deleteThisFile != null) {
-      buffer.writeln('delete-this-file=${connection.deleteThisFile! ? '1' : '0'}');
-    }
-    return buffer.toString();
-  }
+  }) => generateVv(connection, includePassword: includePassword);
 }

@@ -26,8 +26,15 @@ class MemoryStore implements KeyValueStore {
   /// 直接读出内部数据（断言用）。
   Map<String, Object> get snapshot => Map.unmodifiable(_data);
 
+  /// 容错读：真实 `SharedPreferences.getInt` 遇到存的是 `String` 时会**抛**
+  /// `TypeError`，但 `SettingsStore._readBool` 的设计前提是「v1 可能存 bool
+  /// 也可能存 int」，读侧两种都要能过。本 Fake 因此对存错的类型返回 null
+  /// （=「没读到」），让 `_readBool` 走到 `getString` 那条分支。
   @override
-  int? getInt(String key) => _data[key] as int?;
+  int? getInt(String key) {
+    final v = _data[key];
+    return v is int ? v : null;
+  }
 
   @override
   Future<bool> setInt(String key, int value) async {

@@ -105,21 +105,37 @@ if [ -x tools/gate.sh ] || [ -f tools/gate.sh ]; then
     fi
 fi
 
-# 4) 明文密码兜底（R04：rawContent 里残留 password=）
+# 4) 明文密码兜底（R04：落盘内容里残留 password）
 #
-# 两类合法豁免（必须在**上一行**写标记，标记不进落盘内容）：
+# 拦的是「落盘明文」的两种形态，**不是所有 password 赋值**：
+#   ① 字符串/.vv 原文里的 `password=`（无空格等号，如 'password=${...}'）
+#   ② JSON 的 `"password":` 字段（双引号）。**不拦单引号 map `'password':`**：它可能是
+#      落盘字面量，也可能是传原生的命名参数或 switch 的 `case 'password':`（解析分支），
+#      正则无法区分；落盘零明文由 G12 + stripPassword 保证，不靠这条正则。
+# 不拦内存态（这些不是落盘）：
+#   `password = value` / `_password = value`（带空格的变量赋值，dart format 后必有空格）、
+#   `password == null`（== 比较）、`password: password`（命名参数传原生）、
+#   `final password = await store.load(...)`（从 Keystore 读出用于显示/启动）。
+# 旧正则 `password\s*=` 把上述内存态全判违规（连 == 比较都被 \s*= 误中），
+# PR3 实测 5 处命中全是合法代码——误报会造成「狼来了」，真违规反被忽视。
+# v2 的 Connection 模型没有 password 字段（编译期即证明），故无需拦 map 访问。
+# pathspec 用 `lib/` 而非 `lib/**/*.dart`：后者**不匹配 lib 根级别文件**
+#（main.dart / providers.dart），PR3 反向验证时实测漏检，属 R01 静默失效。
+#
+# 合法豁免（标记必须写在**违规行行尾**，写上一行不生效——grep 逐行判定）：
 #   // migration-only  迁移解析 v1 原文时读出 password 字段
 #   // network-body    登录表单体，密码要发给 PVE（不是落盘）
+#   // vv-export       generateVv 的 includePassword 显式导出口（用户自行承担风险）
 # 只认标记不认文件名：将来多一个漏点，仍会被拦下。
-LEAK=$(git diff --cached -U0 -- 'lib/**/*.dart' 2>/dev/null \
+LEAK=$(git diff --cached -U0 -- 'lib/' 2>/dev/null \
        | grep '^+' | grep -vE '^\+\+\+' \
        | grep -vE '^\+[[:space:]]*(///|//|\*)' \
-       | grep -E "password\s*=" \
-       | grep -vE 'migration-only|network-body' || true)
+       | grep -E "password=|\"password\"[[:space:]]*:" \
+       | grep -vE 'migration-only|network-body|vv-export' || true)
 if [ -n "$LEAK" ]; then
     echo "提交被拒：新增行疑似写入明文 password（R04）"
     echo "$LEAK" | head -5
-    echo "提示：迁移解析标 // migration-only；登录表单体标 // network-body"
+    echo "提示：迁移解析标 // migration-only；登录表单体标 // network-body；显式导出标 // vv-export（均写行尾）"
     exit 1
 fi
 

@@ -18,12 +18,14 @@ class Settings extends Equatable {
 
   /// **PR2 的核心开关**：是否启用 v2 数据层写入。
   ///
-  /// - `false`（默认）：走 v1 老路径，**行为与今日完全一致**——这是 MS3 出口
-  ///   标准里「`v2Write=false` 行为同今日并演练回退」的实现方式，
-  ///   也是 PR2 能做到零页面改动的前提。
-  /// - `true`：走 v2 仓库（`PrefsConnectionRepository`）。
+  /// - `true`（**PR3 起默认**）：走 v2 仓库（`PrefsConnectionRepository`）。
+  /// - `false`：**停写**（只读）。v1 写路径（`StorageService`）已在 PR3 删除，
+  ///   所以 false 不再是「退回老实现」，而是「不再写入新记录」。
+  ///   它仍保留是因为 Gate B ③ 要用它演练「开关翻转后读路径不受影响」，
+  ///   见 `docs/pr3-gate-b.md`。
   ///
-  /// PR3 起默认值切到 true，PR5 移除开关。
+  /// PR2 期间默认 false 是为了能做到零页面改动地灰度；PR3 旧页面已删、
+  /// 新页面只走 v2 仓库，因此默认值翻到 true。PR5 移除开关。
   final bool v2Write;
 
   /// 启动时是否先校验票据余量再连接。
@@ -35,7 +37,7 @@ class Settings extends Equatable {
   const Settings({
     this.themeMode = ThemeModeOption.system,
     this.trustSelfSigned = true,
-    this.v2Write = false,
+    this.v2Write = true,
     this.ticketPreflight = true,
   });
 

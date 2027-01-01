@@ -36,13 +36,17 @@ report() { # report <rule> <hint> <matches>
     VIOLATIONS=$((VIOLATIONS + n))
 }
 
-# ---- L1: features 不得 import data/ 或 services/ -------------------------
+# ---- L1: features 不得 import data/ 或 v1 services/ ----------------------
+# 注意必须排除 `domain/services/`：本条禁的是 **data 层** 与 **v1 遗留的 lib/services/**，
+# 而 `domain/services/`（natural_key / ticket_policy / vv_parser 等纯函数）正是架构里
+# `features → domain` 允许依赖的那一层。原正则 `[^']*(data/|services/)` 的子串 `services/`
+# 会同时命中 `domain/services/`，导致 features 一建立就全盘误报（PR3 实测发现）。
 if [[ -d lib/features ]]; then
     m="$(grep -rnE "import '[^']*(data/|services/)" lib/features --include='*.dart' 2>/dev/null \
-         | grep -v '_test\.dart' || true)"
+         | grep -v '_test\.dart' | grep -v 'domain/services/' || true)"
     if [[ -n "$m" ]]; then
         report "L1 features 反向依赖 data/services" \
-               "features 只能依赖 domain 的 ports 接口；实现注入走 provider" "$m"
+               "features 只能依赖 domain（models/ports/services 纯函数）；实现注入走 provider。禁 data/ 与 lib/services/" "$m"
     else
         echo "${GREEN}✓ L1${NC} features 未 import data/services"
     fi

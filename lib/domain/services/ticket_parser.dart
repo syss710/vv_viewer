@@ -82,7 +82,13 @@ SpiceProxyTicket? parseTicket(String? host, {int fallbackPort = 0}) {
 
   return SpiceProxyTicket(
     raw: raw,
-    issuedAt: DateTime.fromMillisecondsSinceEpoch(seconds * 1000),
+    // **必须走 UTC 构造器**：票据里的 8 位 hex 是 Unix 秒，是绝对时刻。
+    // 用 `fromMillisecondsSinceEpoch`（按本地时区还原）会得到一个**同一瞬间
+    // 但时区标记不同**的 `DateTime`——它与注入的 `Clock.now()`（本地）相减
+    // 时 Dart 按瞬间求差，数值碰巧还是对的；但一旦拿去做 `toIso8601String`
+    // 落库再读回、或跨时区设备之间比对，就会整体偏移几个小时。这里显式
+    // UTC，让「票据签发时刻」在任何时区下都是同一个值。
+    issuedAt: DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true),
     vmid: vmid,
     node: match.group(3)!,
     port: port,

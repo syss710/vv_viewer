@@ -25,6 +25,9 @@ class EmptyState extends StatelessWidget {
     this.onSecondary,
     this.trustNote,
     this.keyValue,
+    this.titleKey,
+    this.primaryKey,
+    this.secondaryKey,
   });
 
   final String title;
@@ -37,7 +40,22 @@ class EmptyState extends StatelessWidget {
   /// 底部信任说明（如「连接信息只保存在本机」）
   final String? trustNote;
 
+  /// 整块空态的定位 key（TC-074 断言「空态在」）。
   final Key? keyValue;
+
+  /// 标题的定位 key。
+  ///
+  /// 与 [keyValue] 分开：容器可能已挂载而同屏显示的是别的东西
+  /// （骨架屏占同一槽位时），**标题出现**才是「确实没有数据」的证据，
+  /// 所以测试要能独立定位它（TC-112 / TC-074）。
+  final Key? titleKey;
+
+  /// 两个大按钮的定位 key（TC-074 要断言「两个大按钮在」）。
+  ///
+  /// 设计系统不认识业务 key 常量（G7-L3），所以由调用方传入；
+  /// 传 null 时按钮照常渲染，只是没有独立定位点。
+  final Key? primaryKey;
+  final Key? secondaryKey;
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +81,7 @@ class EmptyState extends StatelessWidget {
         const SizedBox(height: VVSpace.groupGap),
         Text(
           title,
+          key: titleKey,
           textAlign: TextAlign.center,
           style: VVTextStyles.title.copyWith(color: scheme.onSurface),
         ),
@@ -82,6 +101,7 @@ class EmptyState extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               _EmptyButton(
+                key: primaryKey,
                 label: primaryLabel,
                 onTap: onPrimary,
                 bg: scheme.primary,
@@ -92,6 +112,7 @@ class EmptyState extends StatelessWidget {
                 // 两钮间距 10（§5.1 EmptyState「两钮（gap 10、上 24）」）
                 const SizedBox(height: VVSize.dockGap),
                 _EmptyButton(
+                  key: secondaryKey,
                   label: secondaryLabel!,
                   onTap: onSecondary!,
                   bg: scheme.surfaceContainer,
@@ -133,6 +154,7 @@ class EmptyState extends StatelessWidget {
 
 class _EmptyButton extends StatelessWidget {
   const _EmptyButton({
+    super.key,
     required this.label,
     required this.onTap,
     required this.bg,

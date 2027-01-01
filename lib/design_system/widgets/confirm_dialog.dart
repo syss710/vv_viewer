@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/keys.dart';
 import '../../core/theme/vv_metrics.dart';
 import '../../core/theme/vv_text_styles.dart';
 import 'dialog_action_button.dart';
@@ -111,6 +112,7 @@ class _ConfirmDialogState extends State<ConfirmDialog> {
             if (hasPurge) ...[
               const SizedBox(height: VVSpace.s3),
               PurgeCredentialCheckbox(
+                key: const ValueKey<String>(Keys.deletePurgeCred),
                 label: widget.purgeOptionLabel!,
                 value: _purge,
                 onChanged: (v) => setState(() => _purge = v),
@@ -121,6 +123,7 @@ class _ConfirmDialogState extends State<ConfirmDialog> {
               children: [
                 Expanded(
                   child: DialogActionButton(
+                    key: const ValueKey<String>(Keys.deleteCancel),
                     label: widget.cancelLabel,
                     onTap: widget.confirming
                         ? null
@@ -133,6 +136,7 @@ class _ConfirmDialogState extends State<ConfirmDialog> {
                 const SizedBox(width: VVSpace.s2),
                 Expanded(
                   child: DialogActionButton(
+                    key: const ValueKey<String>(Keys.deleteConfirm),
                     label: widget.confirmLabel,
                     danger: widget.danger,
                     onTap: widget.confirming
