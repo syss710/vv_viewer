@@ -12,6 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routes.dart';
+import '../../core/strings/vv_strings.dart';
 import '../../core/theme/keys.dart';
 import '../../design_system/widgets/delete_confirm_sheet.dart';
 import '../../design_system/widgets/vv_toast.dart';
@@ -97,24 +98,48 @@ abstract final class DetailActions {
     WidgetRef ref,
     Connection connection,
   ) async {
-    final result = await DeleteConfirmSheet.show(
+    final deleted = await deleteConnection(context, ref, connection);
+    if (!deleted || !context.mounted) return;
+    // toast 必须在 `go` **之前**弹：`go` 之后本页的 context 会随路由替换
+    // 而下线，Overlay 取不到根节点时这条提示会被静默丢弃（TC-102 要它可见）。
+    VvToast.show(
       context,
-      title: '删除这条连接？',
-      message: '删除后连接配置不可恢复，此操作不可撤销。',
-      confirmLabel: '删除',
-      cancelLabel: '取消',
-      purgeOptionLabel: '同时删除该虚拟机的 PVE 密码',
+      message: kToastDeleted,
+      kind: VvToastKind.success,
+      keyValue: Keys.toastDeleted,
     );
-    if (result == null || !result.confirmed) return;
-
-    await ref
-        .read(connectionRepositoryProvider)
-        .delete(connection.id, deleteCredentials: result.purgeCredential);
-
-    if (!context.mounted) return;
     context.go(Routes.library);
-    VvToast.show(context, message: '已删除', kind: VvToastKind.success);
   }
+}
+
+/// 删除确认 + 落库（**首页 ⋮ 与详情页 ⋮ 共用的唯一实现**）。
+///
+/// 返回是否真的删了（用户点取消 / 点遮罩关闭时为 false）。
+///
+/// 为什么抽成函数：这条链上有一处极易漏的参数——`deleteCredentials` 必须
+/// 原样传下去（GAP-1 / TC-101）。两处各写一遍时，改了一边忘另一边是迟早的事，
+/// 而「忘了传 false」只会表现为「密码莫名其妙还在」，没有任何报错。
+Future<bool> deleteConnection(
+  BuildContext context,
+  WidgetRef ref,
+  Connection connection,
+) async {
+  final result = await DeleteConfirmSheet.show(
+    context,
+    title: kDelTitle,
+    message: kDelBody,
+    confirmLabel: kDelConfirm,
+    cancelLabel: kCancel,
+    // 默认勾选（`DeleteConfirmSheet.purgeOptionDefault` 的默认值即 true）：
+    // 删连接却不删密码会留下一组无人认领的凭据（TC-101）。
+    purgeOptionLabel: kDelCheckbox,
+  );
+  if (result == null || !result.confirmed) return false;
+
+  await ref
+      .read(connectionRepositoryProvider)
+      .delete(connection.id, deleteCredentials: result.purgeCredential);
+  return true;
 }
 
 /// 「信息面板」的一行复制动作（行尾复制钮，48dp 热区）。

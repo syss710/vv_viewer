@@ -7,6 +7,9 @@
 /// 命名规范：**Dart 常量名用 lowerCamelCase**（满足 `constant_identifier_names`），
 /// **字符串值用 `k_<域>_<语义>` 全小写下划线**（与 03-ui-design §6 状态表一致，
 /// 且测试里 grep 字符串比 grep 标识符更直观）。
+library;
+
+
 abstract final class Keys {
   // ---- 页面 ----
   static const pageLibrary = 'k_page_library';
@@ -153,15 +156,9 @@ abstract final class Keys {
   /// 最近主机卡（MVP 恒定不渲染，TC-072 断言其为 0）
   static const pveHostCard = 'k_pve_host_card';
 
-  // ---- PVE 取票页（旧页 `screens/pve_spice_screen.dart`，PR4 删页时随删）----
-  // 这组 key 只服务 `test/screens/pve_spice_screen_test.dart` 的 G4 归零（Q3-A），
-  // PR4 换页后除 btnFetchConnect（新页复用）外应一并清理。
-  static const pvePageTitle = 'k_pve_page_title';
-  static const pveExplainCard = 'k_pve_explain_card';
-
-  /// 说明卡里那条「票据已过期 / 仍有效」状态提示。
-  /// 与 [stateExpired] 区分：那个是列表/详情的状态 chip，这里是卡片内的说明文本。
-  static const pveTicketNotice = 'k_pve_ticket_notice';
+  // ---- PVE 取票页（旧页 `screens/pve_spice_screen.dart` 已于 PR4 删除）----
+  // 旧页删除后只留下 [btnFetchConnect]（新页 `PveDirectPage` 复用同一个 key，
+  // 因为 02-ux §6 的文案与断言口径没变）。其余三个随旧页一并清理。
 
   // ---- 编辑弹层 ----
   static const sheetHandle = 'k_sheet_handle';
@@ -243,6 +240,38 @@ abstract final class Keys {
   /// 信息面板单行：`k_ds_info_row_<label>`
   static String dsInfoRow(String label) => 'k_ds_info_row_$label';
 
-  /// 单条 PveError 文案：`k_err_<code>`（8 类映射，PR5 生效）
+  /// 单条 PveError 文案：`k_err_<code>`（8 类映射，PR4 起生效）
   static String errorKey(String code) => 'k_err_$code';
+
+  // ---- PR4：PVE 直连表单（02-ux §4.2）----
+  static const pagePveDirect = 'k_page_pve_direct';
+  static const formScroll = 'k_form_scroll';
+  static const formAdvancedToggle = 'k_form_advanced_toggle';
+  static const formFieldTlsPort = 'k_form_field_tls_port';
+  static const discardDialog = 'k_discard_dialog';
+  static const discardConfirm = 'k_discard_confirm';
+  static const discardCancel = 'k_discard_cancel';
+  static const formSwitchTls = 'k_form_switch_tls';
+  static const formTlsHint = 'k_form_tls_hint';
+  static const formPrefillHint = 'k_hint_prefilled_slot';
+  static const formErrorBanner = 'k_form_error_banner';
+
+  // ---- PR4：编辑弹层（02-ux §4.4）----
+  static const sheetEdit = 'k_sheet_edit';
+
+  /// 顶部右侧「保存」：键盘弹起仍可见且 ≥48dp（A6/TC-100），必须挂在编辑弹层自己的保存钮上。
+  static const btnSheetSave = 'k_btn_sheet_save';
+  static const btnSheetCancel = 'k_btn_sheet_cancel';
+  static const sheetError = 'k_sheet_error';
+  static const sheetPveReadonly = 'k_sheet_pve_readonly';
+  static const sheetFieldTitle = 'k_sheet_field_title';
+  static const hintPveReadonly = 'k_hint_pve_readonly';
+
+  // ---- PR4：删除确认与 aSPICE 降级 ----
+  static const toastDeleted = 'k_toast_deleted';
+  static const aspiceFallback = 'k_aspice_fallback';
+  static const btnAspiceStore = 'k_btn_aspice_store';
+
+  /// 降级块里的「改用外部 aSPICE」（Q2-A）。
+  static const btnUseExternalAspice = 'k_btn_use_external_aspice';
 }

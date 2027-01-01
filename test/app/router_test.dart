@@ -139,7 +139,7 @@ void main() {
         find.byKey(const ValueKey<String>(Keys.pageLibrary)),
         findsNothing,
       );
-      expect(find.byKey(const Key(Keys.pvePageTitle)), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>(Keys.pagePveDirect)), findsOneWidget);
 
       // 生产路由表里 `?from=` 是 URL 的一部分，必须能被重新解析出来；
       // 这条断言的就是 `Routes.pveDirect` 与路由解析这对拼装/拆解的往返。

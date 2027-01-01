@@ -14,10 +14,11 @@ import '../../../core/theme/vv_metrics.dart';
 import '../../../core/theme/vv_text_styles.dart';
 import '../../../core/theme/vv_theme.dart';
 import '../../../design_system/widgets/error_banner.dart';
+import 'aspice_fallback.dart';
 import '../../../design_system/widgets/info_panel.dart';
 import '../../../design_system/widgets/protocol_badge.dart';
 import '../../../domain/models/connection.dart';
-import '../detail_actions.dart';
+import '../detail_connect.dart';
 import '../detail_controller.dart';
 import 'password_row.dart';
 import 'ticket_card.dart';
@@ -86,10 +87,17 @@ class DetailBody extends ConsumerWidget {
             const SizedBox(height: VVSpace.s3),
             _hint(context, Keys.hintSessionOpts, '会话选项将在后续版本开放。'),
             const SizedBox(height: VVSpace.s5),
-            if (error != null) ...[
+            // 错误条只有一个槽位（02-ux §6「同屏仅 1 条」）：会话启动失败
+            // （`session.error`）优先，其次是取票失败（`DetailView.errorText`，
+            // 由 9 类 PveError 映射而来）。两者不会同时为真——一次点击只有
+            // 一条路径会失败。
+            // 内嵌 aSPICE 起不来时的降级块（Q2-A）：紧贴错误条上方，
+            // 因为它是错误条那三行字背后的**唯一出路**。
+            AspiceFallback(connectionId: connection.id),
+            if (_errorOf(v) != null) ...[
               ErrorBanner(
-                keyValue: const ValueKey<String>(Keys.errorBanner),
-                message: error!,
+                keyValue: ValueKey<String>(_errorKeyOf(v)),
+                message: _errorOf(v)!,
               ),
               const SizedBox(height: VVSpace.s3),
             ],
@@ -164,9 +172,11 @@ class DetailBody extends ConsumerWidget {
       width: double.infinity,
       child: FilledButton(
         key: ValueKey<String>(v.action.key),
+        // 取票路径在 `detail_connect.dart`：pve 连接先 `ensureFresh` 再启动，
+        // 认证类动作与非 pve 连接原样交给 `DetailActions`（行为零变化）。
         onPressed: busy
             ? null
-            : () => DetailActions.primary(context, ref, connection, v.action),
+            : () => DetailConnect.primary(context, ref, connection, v.action),
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(VVSize.btnLarge),
         ),
@@ -181,6 +191,14 @@ class DetailBody extends ConsumerWidget {
       ),
     );
   }
+
+  /// 错误条文案：会话启动失败优先，其次取票失败（9 类 `PveError` 的映射）。
+  String? _errorOf(DetailView? v) => error ?? v?.errorText;
+
+  /// 错误条的 key：会话失败沿用 [Keys.errorBanner]（PR3 的用例按它断言），
+  /// 取票失败用 `Keys.errorKey(code)`（A7：8 类错误各有一个 `k_err_*` 落点）。
+  String _errorKeyOf(DetailView? v) =>
+      error != null ? Keys.errorBanner : (v?.errorKey ?? Keys.errorBanner);
 
   Widget _hint(BuildContext context, String key, String text) {
     return Text(

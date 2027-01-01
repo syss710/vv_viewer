@@ -158,9 +158,9 @@ void main() {
       // `currentConfiguration.uri` 在 push 之后仍报栈底 `/`
       // （go_router 17 的既有行为，`connections_row_interaction_test.dart`
       // 里已有同样的记录）。判断「到了 /pve」靠页面自身：
-      // `PveSpiceScreen` 的 AppBar 标题带 `Keys.pvePageTitle`。
+      // `PveDirectPage` 的 Scaffold 带 `Keys.pagePveDirect`（PR4 换页）。
       expect(
-        find.byKey(const Key(Keys.pvePageTitle)),
+        find.byKey(const ValueKey<String>(Keys.pagePveDirect)),
         findsOneWidget,
         reason: 'spice+ 深链的落点是 /pve 表单页（D2 ②）',
       );

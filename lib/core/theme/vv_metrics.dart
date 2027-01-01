@@ -96,6 +96,13 @@ abstract final class VVSize {
   /// 圆钮触控热区（外扩到 48，点边缘 5dp 仍触发）
   static const connGoHit = 48.0;
 
+  /// 行内 ⋮ 热区尺寸。
+  ///
+  /// **不能取 [connGoHit]**（A1 / TC-077）：⋮ 绝对定位在行右上角，48 的正方形
+  /// 会盖住圆钮 48 圈的中心，点击被 `InkWell` 吃掉，圆钮一次都不触发。
+  /// 32 是「仍达 24dp 最小热区、又完全避开圆钮」的取值。
+  static const rowMenuHit = 32.0;
+
   /// 协议徽标常规 / 详情
   static const badge = 42.0;
   static const badgeLarge = 52.0;

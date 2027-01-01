@@ -93,7 +93,10 @@ class SessionHandoff {
   ///
   /// 所有端口调用都包在 try/catch 里：`isAvailable` / `load` 在原生侧
   /// 抛 `PlatformException` 是真实存在的分支（R11），不能让详情页崩。
-  Future<SessionHandoffResult> run(Connection connection) async {
+  Future<SessionHandoffResult> run(
+    Connection connection, {
+    SessionLaunchMode mode = SessionLaunchMode.embedded,
+  }) async {
     try {
       final password = await _loadPassword(connection);
 
@@ -105,6 +108,7 @@ class SessionHandoff {
           password: password,
           title: connection.displayTitle,
           options: connection.options,
+          mode: mode,
         ),
       );
 

@@ -83,6 +83,8 @@ class DetailView {
     this.ttl,
     this.hintKey,
     this.hintText,
+    this.errorKey,
+    this.errorText,
   });
 
   /// 主按钮形态。
@@ -106,6 +108,15 @@ class DetailView {
 
   /// 提示行文案。
   final String? hintText;
+
+  /// 失败文案的 key（`Keys.errorKey(code)`，即 `k_err_<PVE_*>`）；null = 无错误条。
+  ///
+  /// 与 [hintKey] 分开：提示是普通说明（弱化色），错误条是 danger 色 + 贴在主
+  /// 按钮上方（02-ux §6「同屏仅 1 条错误条」）。混用会让两者抢同一个槽位。
+  final String? errorKey;
+
+  /// 失败文案（已填充 `{user}` / `{host}` / `{port}`）。
+  final String? errorText;
 
   /// 是否渲染进度条。等价于 `issuedAt != null && ttl != null`，但显式给出
   /// 是为了让页面不必做两次 null 判断。
@@ -151,7 +162,7 @@ abstract final class DetailController {
       ),
       // 取票中：spinner，按钮禁用（§5 第七/八行）。
       TicketFetching() => _busy('正在申请票据…'),
-      TicketFailed(:final reason) => _failed(reason),
+      TicketFailed(:final reason) => _failed(reason, connection),
       // 三个带票的态共用剩余量分流。
       TicketValid() ||
       TicketExpiring() ||
@@ -171,12 +182,16 @@ abstract final class DetailController {
     chipLabel: label,
   );
 
-  /// 失败态分流（02-ux §5 第九行）。
+  /// 失败态分流（02-ux §5 第九行 + §6 错误映射表）。
   ///
   /// 认证类失败（登录 401 / `/spiceproxy` 401）→ `k_btn_relogin_connect`
   /// → `/pve?from=`；其余按 [PveError.retryable] 给 `k_btn_retry`。
   /// 认证失败**不能**给「重试」：同一份凭据再点一次只会再失败一次。
-  static DetailView _failed(PveError reason) {
+  ///
+  /// 文案按 `02-ux §6` 逐类给（`{user}` / `{host}` / `{port}` 就地填充），
+  /// key 用 `Keys.errorKey(code)`——A7 要求「用 `k_err_*` 常量断言」，
+  /// 那条约定就是由 `Keys.errorKey` 这唯一一处拼装保证的。
+  static DetailView _failed(PveError reason, Connection connection) {
     final needsRelogin =
         reason is InvalidCredentials || reason is TicketExpiredOrInvalid;
     return DetailView(
@@ -184,7 +199,30 @@ abstract final class DetailController {
       cardKind: TicketCardKind.failed,
       chipKey: Keys.stateFailed,
       chipLabel: needsRelogin ? '登录已过期' : '连接失败',
+      errorKey: Keys.errorKey(reason.code),
+      errorText: errorText(reason, connection),
     );
+  }
+
+  /// 9 类 [PveError] → 一条**可执行**的错误文案（02-ux §6）。
+  ///
+  /// 「可执行」是这张表的验收口径：每条都要告诉用户下一步做什么（重登 / 重试 /
+  /// 改端口 / 先开机），禁止「请联系管理员」这种无动作的兜底。
+  static String errorText(PveError reason, Connection connection) {
+    final target = connection.pve;
+    final host = target?.host ?? '';
+    final port = target?.port ?? 8006;
+    final user = target?.username ?? '';
+    return switch (reason) {
+      TicketExpiredOrInvalid() => '登录已过期，需要重新登录 PVE。',
+      InvalidCredentials() => '用户名或密码不对(当前 $user)。',
+      Timeout() => '10 秒没响应，PVE 可能关机，或防火墙挡了 $port 端口。',
+      TlsError() => '加密通道没建起来，多半是 TLS 端口填错。',
+      CertificateUntrusted() => '证书是自签的，已默认接受；若仍失败请改用 http。',
+      NetworkUnreachable() => '连不上 $host:$port，检查地址、Wi-Fi 或 VPN。',
+      ProxyRefused() => '虚拟机可能未启动，请先在 PVE 中开机。',
+      BadResponse() || Unknown() => '连接失败(码 ${reason.code})，可复制诊断信息。',
+    };
   }
 
   /// 有效 / 即将过期 / 已过期，按剩余量三档分流。

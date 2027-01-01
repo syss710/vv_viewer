@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'data/pve/pve_ticket_api_adapter.dart';
 import 'data/session/platform_session_launcher.dart';
 import 'data/storage/connection_store.dart';
 import 'data/storage/keystore_credential_store.dart';
@@ -11,11 +12,14 @@ import 'data/storage/shared_prefs_store.dart';
 import 'domain/models/connection.dart';
 import 'domain/models/pve_host.dart';
 import 'domain/models/settings.dart';
+import 'domain/models/ticket_state.dart';
 import 'domain/ports/connection_repository.dart';
 import 'domain/ports/credential_store.dart';
+import 'domain/ports/pve_api.dart';
 import 'domain/ports/session_launcher.dart';
 import 'domain/ports/vv_file_source.dart';
 import 'domain/services/clock.dart';
+import 'domain/services/ticket_coordinator.dart';
 
 // =========================================================================
 // 时间与底层存储
@@ -119,6 +123,87 @@ final vvFileSourceProvider = Provider<VvFileSource>((ref) {
     '测试用 FakeVvFileSource（读取失败分支见 TC-109）。',
   );
 });
+
+// =========================================================================
+// 票据编排（PR4 线 A）
+// =========================================================================
+
+/// PVE 取票端口。页面与编排器**只依赖** [PveApi]（G7 / L1：
+/// `lib/features/**` 与 `lib/domain/**` 都不得 import `data/`）。
+///
+/// 测试替换成内存桩（04-test-plan F1 `FakePveApiClient`）：
+/// ```dart
+/// pveApiProvider.overrideWithValue(FakePveApi())
+/// ```
+/// 「信任自签」开关翻转时由设置页 `ref.invalidate(pveApiProvider)`，
+/// 让下一次取票用新的证书策略（旧的 client 已关）。
+final pveApiProvider = Provider<PveApi>((ref) {
+  return PveTicketApiAdapter();
+});
+
+/// 票据编排器。**非 autoDispose**：它是票据缓存的唯一持有者，详情页退出后
+/// 缓存与计时器必须还能被 [TicketCoordinator.invalidate] 收尾（回列表再点
+/// 同一条连接不该白打一次 PVE）。
+///
+/// `ref.onDispose` 里做容器级释放：清缓存、取消所有计时器、关闭所有广播。
+/// 少了这一步，`autoDispose` 之后的计时器只能等 Riverpod 的下一帧，而
+/// widget 测试在树被整个换掉时根本等不到那一天（会报 pending timer）。
+final ticketCoordinatorProvider = Provider<TicketCoordinator>((ref) {
+  final coordinator = TicketCoordinator(
+    api: ref.watch(pveApiProvider),
+    credentials: ref.watch(credentialStoreProvider),
+    clock: ref.watch(clockProvider),
+  );
+  ref.onDispose(coordinator.dispose);
+  return coordinator;
+});
+
+/// 秒级时钟（**值**，不是流）。
+///
+/// 只有 [TicketMeter] 那一个叶子节点读它，且**推进它的是那个叶子自己的
+/// `Timer`**（`TicketCard` 里的 `TicketClockTicker`）。
+///
+/// 为什么计时器不放在 provider 里：`StreamProvider.autoDispose` 的销毁要等
+/// Riverpod 的下一帧 vsync，而页面退出（甚至整棵树被换掉）之后那一帧不一定
+/// 会来——widget 测试会以「A Timer is still pending」红掉（TC-048）。
+/// 计时器的生命周期必须与「倒计时在不在屏幕上」严格一致，那就归 State 管。
+final ticketClockProvider = StateProvider.autoDispose<DateTime>((ref) {
+  return ref.watch(clockProvider).now();
+});
+
+/// 一条连接的票据状态（首页行与详情卡读**同一个** family 实例）。
+///
+/// `autoDispose`：没有订阅者时自动释放这个订阅（但缓存留在
+/// [ticketCoordinatorProvider] 里，否则每次进详情都要重打 PVE）。
+///
+/// **回前台不在这里重取**：重算是 `TicketCard` 的 `didChangeAppLifecycleState`
+/// → `TicketCoordinator.refresh(id)`（只按 `issuedAt` 重算，TC-047 / A10）。
+///
+/// **释放归编排器管，不在本 provider 的 `onDispose` 里做**（TC-054 的 P0）。
+///
+/// 曾经写过 `ref.onDispose(() => coordinator.release(id))`，它解决了 TC-048
+/// 的残留计时器，却引入一个更糟的 bug：**`ref.onDispose` 在 provider 重建时
+/// 也会执行**（`riverpod/src/framework/element.dart` 的 `_performBuild` →
+/// `buildState` → `runOnDispose`）。本 provider `watch(connectionByIdProvider(id))`，
+/// 而「取票成功 → upsert 记录」正好会改变它 → 重建 → 上一次 build 注册的
+/// `onDispose` 跑掉 → `invalidate` 清缓存 + 停表。于是**取票成功的下一秒**
+/// 页面退回「票据已过期」，新票的倒计时也死了（TC-054 实测：
+/// `fetchCount==1`、`upsertCount==1`，紧接着 `band == null`、`cachedTicket == null`）。
+///
+/// 所以释放改由 [TicketCoordinator] 用订阅计数判定（`TicketSession.listeners`
+/// + `releaseWhenUnwatched`）：只有**真的没有任何订阅者**时才释放。重建路径
+/// 上「取消旧订阅」与「重新 `watch`」之间那个瞬时 0 会被延迟一拍的判定滤掉，
+/// 而详情页卸载（`autoDispose` 释放、不再重新 `watch`）照旧释放。
+final ticketStateProvider = StreamProvider.autoDispose.family<TicketState, String>(
+  (ref, id) {
+    final connection = ref.watch(connectionByIdProvider(id));
+    if (connection == null) {
+      // 列表还没就绪 / 记录已被删：不订阅任何东西。页面此时走「不存在」分支。
+      return const Stream<TicketState>.empty();
+    }
+    return ref.watch(ticketCoordinatorProvider).watch(connection);
+  },
+);
 
 // =========================================================================
 // 派生状态（v2）

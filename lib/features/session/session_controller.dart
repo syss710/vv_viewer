@@ -14,6 +14,7 @@ library;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../domain/models/connection.dart';
+import '../../domain/ports/session_launcher.dart';
 import '../../providers.dart';
 import 'session_handoff.dart';
 
@@ -41,6 +42,21 @@ class SessionUiState {
   final String? failedConnectionId;
 
   bool get hasError => error != null;
+
+  /// 内嵌 aSPICE 起不来，该走降级（Q2-A）。
+  ///
+  /// 判据是**两个码**而不是一句文案：原生在「二进制不在」时返回
+  /// `ASPICE_NOT_INSTALLED`（可预期，走商店/外部客户端），通道层把它包成
+  /// `PLATFORM_ERROR` 抛回来。两者都意味着「内嵌这条路走不通」，而
+  /// 「超时」「被用户取消」之类的失败与内嵌能力无关，不该弹降级块。
+  ///
+  /// 用 `errorCode` 而不是 `error`：文案会随映射表调整，机器码不会。
+  bool get needsAspiceFallback =>
+      errorCode == kAspiceNotInstalled || errorCode == 'PLATFORM_ERROR';
+
+  /// 原生在「内嵌 aSPICE 二进制不可用」时返回的码（与
+  /// `SpiceLaunchResult.needsInstall` 同一个字面量）。
+  static const kAspiceNotInstalled = 'ASPICE_NOT_INSTALLED';
 
   SessionUiState copyWith({
     bool? launching,
@@ -76,12 +92,17 @@ class SessionController extends Notifier<SessionUiState> {
   ///
   /// 返回是否**成功**启动（供 `autostart` 与主按钮调用方分流），
   /// 失败时 [state] 已带上错误，调用方只需渲染错误条，不必自己拼文案。
-  Future<bool> start(Connection connection) async {
+  Future<bool> start(
+    Connection connection, {
+    SessionLaunchMode mode = SessionLaunchMode.embedded,
+  }) async {
     if (state.launching) return false;
 
     state = const SessionUiState(launching: true);
 
-    final result = await ref.read(sessionHandoffProvider).run(connection);
+    final result = await ref
+        .read(sessionHandoffProvider)
+        .run(connection, mode: mode);
 
     if (result.success) {
       state = const SessionUiState();
