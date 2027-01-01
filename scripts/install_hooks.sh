@@ -79,17 +79,14 @@ else
     echo "[pre-commit] 未找到 flutter，跳过 analyze（CI 仍会检查）"
 fi
 
-# 2) G6 硬编码颜色（白名单 Colors.transparent / Colors.black）
-DIRS=""
-[ -d lib/features ] && DIRS="$DIRS lib/features"
-[ -d lib/design_system ] && DIRS="$DIRS lib/design_system"
-if [ -n "$DIRS" ]; then
-    N=$(grep -rnE 'Colors\.|Color\(0x' $DIRS --include='*.dart' 2>/dev/null \
-        | grep -vE 'Colors\.(transparent|black)\b' | wc -l | tr -d ' ')
-    if [ "$N" -ne 0 ]; then
-        echo "提交被拒：features/design_system 有 $N 处硬编码颜色（G6）"
-        grep -rnE 'Colors\.|Color\(0x' $DIRS --include='*.dart' 2>/dev/null \
-            | grep -vE 'Colors\.(transparent|black)\b' | head -5
+# 2) G6 硬编码颜色 —— 委托 tools/gate.sh，不在此内联正则。
+# 曾内联过一份 `Colors\.|Color\(0x`，与 gate.sh 各自维护后逐渐漂移：
+# 缺 \b 左词边界会把 context.vvColors.text3 判成硬编码色（假阳性 12 处），
+# 提交被拒但全量门禁是绿的。检查逻辑只应有一份真源。
+if [ -x tools/gate.sh ] || [ -f tools/gate.sh ]; then
+    if ! bash tools/gate.sh G6 >/tmp/vv_precommit_g6.log 2>&1; then
+        echo "提交被拒：G6 硬编码颜色检查未通过"
+        grep -vE '^(VV Viewer 门禁|---|$)' /tmp/vv_precommit_g6.log | head -12
         echo "提示：改走 lib/core/theme 的 token"
         exit 1
     fi

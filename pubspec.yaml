@@ -22,6 +22,10 @@ dependencies:
   url_launcher: ^6.3.1
   webview_flutter: ^4.10.0
   http: ^1.2.0
+  # PR1b 引入：渲染 assets/icons 下的 21 枚设计稿 SVG（03-ui-design §4 方案 A）。
+  # 纯 Dart 实现，无原生代码 → 不影响 minSdk、不增加 Kotlin 改动。
+  # 资产不被 tree-shake，21 枚约 18–25 KB。
+  flutter_svg: ^2.0.17
   # sentry_flutter: ^8.0.0  # TODO: 需升级 Kotlin 到 2.1+ 才能使用
 
 dev_dependencies:
@@ -31,3 +35,19 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/icons/
+
+  fonts:
+    # VVMono = JetBrains Mono 子集化改名版（OFL 1.1，见 assets/fonts/README.md）。
+    # 字符集限 0-9 A-Z a-z . , : / - _ space · – × ✓ • →，三份合计 ≈68 KB。
+    # 中文不随包，走 ThemeData.fontFamilyFallback 系统回落。
+    - family: VVMono
+      fonts:
+        - asset: assets/fonts/VVMono-Medium.subset.otf
+          weight: 500
+        - asset: assets/fonts/VVMono-SemiBold.subset.otf
+          weight: 600
+        - asset: assets/fonts/VVMono-Bold.subset.otf
+          weight: 700
