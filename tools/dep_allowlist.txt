@@ -10,5 +10,8 @@
 # ---- PR1b（S1 设计系统）----
 flutter_svg  # PR1b 渲染 21 枚设计稿 SVG（03-ui-design §4 方案 A）。纯 Dart，无原生代码，不影响 minSdk；资产约 18–25 KB
 
+# ---- PR2（S2 数据 v2）----
+crypto  # PR2 证书 SHA-256 指纹记账（03-backend-data §6 / cert_fingerprints）。纯 Dart，无原生代码，不影响 minSdk；原为传递依赖（经 http/logger），提升为直接依赖**零包体增量**
+
 # ---- PR3（S3 导航）----
 # go_router  # 待 PR3 引入：3 路由 + 深链收权（03-frontend-plan W4.1）。纯 Dart

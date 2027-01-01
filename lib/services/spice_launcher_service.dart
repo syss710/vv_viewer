@@ -1,19 +1,24 @@
 import 'dart:async';
+
 import 'package:flutter/services.dart';
-import '../models/vv_connection.dart';
+
+import '../data/session/channel.dart';
 import '../models/spice_launch_result.dart';
+import '../models/vv_connection.dart';
 import 'app_logger.dart';
 
 /// SPICE 连接启动服务
 /// 通过 Platform Channel 调用原生 aSPICE 应用
+///
+/// **PR2 说明**：通道常量与方法调用已收敛到 `data/session/channel.dart`（G7/L4）。
+/// 本类保留为 v1 兼容外观（`SpiceLaunchResult` + 吞异常的语义），
+/// PR3 引入 `SessionLauncher` 端口后删除。
 class SpiceLauncherService {
-  static const MethodChannel _channel = MethodChannel('com.vvviewer/spice');
 
   /// 检查 aSPICE 是否已安装
   static Future<bool> isAspiceInstalled() async {
     try {
-      final result = await _channel.invokeMethod<bool>('isAspiceInstalled');
-      final installed = result ?? false;
+      final installed = await SpiceChannel.isAspiceInstalled();
       AppLogger.debug(LogTags.spiceLauncher, 'isAspiceInstalled: $installed');
       return installed;
     } on PlatformException catch (e) {
@@ -25,8 +30,7 @@ class SpiceLauncherService {
   /// 打开应用商店下载 aSPICE
   static Future<bool> openAspiceStore() async {
     try {
-      final result = await _channel.invokeMethod<bool>('openAspiceStore');
-      return result ?? false;
+      return await SpiceChannel.openAspiceStore();
     } on PlatformException {
       return false;
     }
@@ -37,9 +41,7 @@ class SpiceLauncherService {
     required VVConnection connection,
   }) async {
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'launchSpice',
-        {
+      final result = await SpiceChannel.launchSpice({
           'host': connection.host,
           'port': connection.port,
           'tlsPort': connection.tlsPort,
@@ -62,10 +64,7 @@ class SpiceLauncherService {
   static Future<SpiceLaunchResult> launchSpiceWithFile(String filePath) async {
     try {
       AppLogger.debug(LogTags.spiceLauncher, 'launchSpiceWithFile: $filePath');
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'launchSpiceWithFile',
-        {'filePath': filePath},
-      );
+      final result = await SpiceChannel.launchSpiceWithFile(filePath);
 
       final launchResult = SpiceLaunchResult.fromMap(result);
       AppLogger.info(LogTags.spiceLauncher, 'launchSpiceWithFile result: ${launchResult.success}');
@@ -83,8 +82,7 @@ class SpiceLauncherService {
   /// 检查内嵌 aSPICE 是否可用
   static Future<bool> isEmbeddedAspiceAvailable() async {
     try {
-      final result = await _channel.invokeMethod<bool>('isEmbeddedAspiceAvailable');
-      return result ?? false;
+      return await SpiceChannel.isEmbeddedAspiceAvailable();
     } on PlatformException {
       return false;
     }
@@ -95,9 +93,7 @@ class SpiceLauncherService {
     required VVConnection connection,
   }) async {
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'launchEmbeddedSpice',
-        {
+      final result = await SpiceChannel.launchEmbeddedSpice({
           'host': connection.host,
           'port': connection.port,
           'tlsPort': connection.tlsPort,
@@ -119,8 +115,7 @@ class SpiceLauncherService {
   /// 解析 content URI 为真实文件路径
   static Future<String?> resolveContentUri(String uriString) async {
     try {
-      final result = await _channel.invokeMethod<String>('resolveContentUri', {'uri': uriString});
-      return result;
+      return await SpiceChannel.resolveContentUri(uriString);
     } on PlatformException {
       return null;
     }
@@ -130,10 +125,8 @@ class SpiceLauncherService {
   static Future<SpiceLaunchResult> launchEmbeddedSpiceWithFile(String filePath) async {
     try {
       AppLogger.debug(LogTags.spiceLauncher, 'launchEmbeddedSpiceWithFile: $filePath');
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'launchEmbeddedSpiceWithFile',
-        {'filePath': filePath},
-      );
+      final result =
+          await SpiceChannel.launchEmbeddedSpiceWithFile(filePath);
 
       final launchResult = SpiceLaunchResult.fromMap(result);
       AppLogger.info(LogTags.spiceLauncher, 'launchEmbeddedSpiceWithFile result: ${launchResult.success}');

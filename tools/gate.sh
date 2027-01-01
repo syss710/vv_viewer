@@ -416,13 +416,23 @@ g11() {
         gate_skip G11 "无可用 base ref，无法做 diff 检查（可先 git fetch origin dev）"
         return
     fi
-    hits="$(git diff -U0 "$BASE_REF"...HEAD -- 'lib/**/*.dart' 2>/dev/null \
+    # 与 G10/G13 同款修正：用 `git diff "$BASE_REF"`（两点，含工作区/暂存区），
+    # 不能用 `"$BASE_REF"...HEAD`——三点只比较已提交内容，PR 提交前本地跑门禁时
+    # 新增的 `print(` / `DateTime.now()` 全在未提交的工作区里，会被静默放过。
+    #
+    # 另排除两类**非代码**命中，否则门禁会被自己的文档打死：
+    #   - 注释行（`///` 文档与 `//` 行注释）：说明「G11 禁止 print(」的注释本身
+    #     含该字面量，属假阳性；
+    #   - `lib/domain/services/clock.dart`：`SystemClock.now()` 是**唯一**允许
+    #     直接取系统时间的位置（时钟单点），禁掉它等于禁掉整个可注入时钟方案。
+    hits="$(git diff -U0 "$BASE_REF" -- 'lib/**/*.dart' ':!lib/domain/services/clock.dart' 2>/dev/null \
             | grep '^+' | grep -vE '^\+\+\+' \
+            | grep -vE '^\+[[:space:]]*(///|//|\*)' \
             | grep -nE '\bprint\(|DateTime\.now\(\)' || true)"
     if [[ -n "$hits" ]]; then
         echo "$hits" | head -10 | sed 's/^/    /'
         gate_fail G11 "新增 print( 或 DateTime.now()（要求 0）" \
-            "日志用 core/log.dart 的 Log.info/warn/error；时间用注入的 clockProvider.now()（测试走 FakeClock）"
+            "日志用 core/log.dart 的 Log.info/warn/error；时间用注入的 clock.now()（测试走 FakeClock）"
         return
     fi
     gate_pass G11 "本次 diff 未新增 print( / DateTime.now()"

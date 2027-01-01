@@ -26,6 +26,10 @@ dependencies:
   # 纯 Dart 实现，无原生代码 → 不影响 minSdk、不增加 Kotlin 改动。
   # 资产不被 tree-shake，21 枚约 18–25 KB。
   flutter_svg: ^2.0.17
+  # PR2 引入：cert_fingerprints 的 SHA-256 指纹记账（03-backend-data §6）。
+  # 纯 Dart（dart:io 无原生依赖），不影响 minSdk。原本已是 http/logger 的
+  # 传递依赖，提升为直接依赖**不新增任何包体**，只是允许 lib/ 直接 import。
+  crypto: ^3.0.7
   # sentry_flutter: ^8.0.0  # TODO: 需升级 Kotlin 到 2.1+ 才能使用
 
 dev_dependencies:

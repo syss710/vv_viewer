@@ -179,7 +179,7 @@ tls-port=3002
       expect(result.effectivePort, 3002);
     });
 
-    test('should preserve raw content', () {
+    test('rawContent 保留原文（无 password 行时逐字一致）', () {
       const content = '''
 [virt-viewer]
 type=spice
@@ -189,7 +189,29 @@ port=5900
 
       final result = VVParser.parse(content);
 
+      // 无 password 行 → 脱敏是恒等变换，原文逐字保留。
       expect(result.rawContent, content);
+    });
+
+    test('rawContent 剥离 password= 行（F1 / R04 安全红线）', () {
+      // v1 原样保存全文 → 明文密码跟着记录落盘。这是 PR2 必须修的点。
+      const content = '[virt-viewer]\n'
+          'type=spice\n'
+          'host=192.168.1.100\n'
+          'port=5900\n'
+          'password=MySecret123\n'
+          'title=My VM\n';
+
+      final result = VVParser.parse(content);
+
+      // 字段本身仍解析出来了（会话启动要用），但**原文副本里没有明文**。
+      expect(result.password, 'MySecret123');
+      expect(result.rawContent, isNotNull);
+      expect(result.rawContent!.toLowerCase(), isNot(contains('password')));
+      expect(result.rawContent, isNot(contains('MySecret123')));
+      // 其余键逐行保留。
+      expect(result.rawContent, contains('host=192.168.1.100'));
+      expect(result.rawContent, contains('title=My VM'));
     });
 
     test('should ignore comments and empty lines', () {
@@ -265,7 +287,9 @@ host=192.168.1.100
       expect(result, contains('host=192.168.1.100'));
       expect(result, contains('port=5900'));
       expect(result, contains('tls-port=5901'));
-      expect(result, contains('password=secret'));
+      // **默认不写 password**（R04）：v1 会回写，等于每次导出都落一份明文。
+      expect(result.toLowerCase(), isNot(contains('password')));
+      expect(result, isNot(contains('secret')));
       expect(result, contains('title=My VM'));
       expect(result, contains('fullscreen=1'));
       expect(result, contains('enable-usbredir=1'));
@@ -300,6 +324,38 @@ host=192.168.1.100
       final result = VVParser.generate(connection);
 
       expect(result, contains('proxy=http://proxy:8080'));
+    });
+
+    test('显式 includePassword 时才写 password（逃生口）', () {
+      const connection = VVConnection(
+        type: ConnectionType.spice,
+        host: '192.168.1.100',
+        port: 5900,
+        password: 'secret',
+      );
+
+      // 默认关闭；只有明确知道风险并显式要求时才落明文。
+      expect(VVParser.generate(connection), isNot(contains('password')));
+      expect(
+        VVParser.generate(connection, includePassword: true),
+        contains('password=secret'),
+      );
+    });
+
+    test('generate 的输出再 parse 不会带回明文', () {
+      const connection = VVConnection(
+        type: ConnectionType.spice,
+        host: '192.168.1.100',
+        port: 5900,
+        password: 'secret',
+        title: 'VM',
+      );
+
+      final parsed = VVParser.parse(VVParser.generate(connection));
+
+      expect(parsed.rawContent, isNotNull);
+      expect(parsed.rawContent!.toLowerCase(), isNot(contains('password')));
+      expect(parsed.title, 'VM');
     });
 
     test('should generate .vv file with delete-this-file', () {
