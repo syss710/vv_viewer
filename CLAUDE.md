@@ -317,11 +317,11 @@ bash tools/gate.sh baseline   # 重新采集基线（tools/baseline.env）
 | G3 | 用例数 | 单调不降（PR1a 基线 268；PR6 下限 358） |
 | G4 | `find.text` | `test/screens`/`test/features` 下 = 0（PR1a 记基线 125，PR3 归零） |
 | G5 | `find.byKey` | 计数不下降 |
-| G6 | 硬编码颜色 | `features`/`design_system` 下 `Colors.`（白名单 transparent/black）与 `Color(0x` = 0 |
-| G7 | 分层依赖 | 见 `tools/check_layers.sh` |
+| G6 | 硬编码颜色 | `features`/`design_system` 下 `Colors.`（白名单 transparent/black）与 `Color(0x` = 0；`Colors` 带左词边界，不误伤 `context.vvColors` |
+| G7 | 分层依赖 | 见 `tools/check_layers.sh`；全部规则 SKIP 才判 SKIP，部分生效判 PASS（并报生效条数） |
 | G8 | 单文件行数 | 新增 ≤250 / 存量 ≤300（豁免见 `tools/line_count_allowlist.txt`） |
 | G9 | 覆盖率 | `domain`+`data` ≥80%（PR2 起） |
-| G10 | 依赖白名单 | `pubspec` 变更须人工确认；PR1a 禁止新增依赖 |
+| G10 | 依赖白名单 | 新增直接依赖须列入 `tools/dep_allowlist.txt` 并附理由；未列入即 FAIL。比对 `git diff $BASE_REF`（含未提交工作区） |
 | G11 | 禁写项 | 新增 `print(` / `DateTime.now()` = 0 |
 | G12 | 迁移安全 | 迁移测试须含"落盘 JSON 不含 password"断言（PR2 起） |
 | G13 | 文档联动 | 触及 `tools/`、`pubspec`、`ports`、CI 须同 PR 改文档 |
