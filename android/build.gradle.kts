@@ -23,6 +23,25 @@ extra["compileApi"] = 35
 extra["targetApi"] = 35
 extra["minApi"] = 23
 
+// 把 Gradle 输出目录从 android/build 重定向到仓库根 build/（Flutter 模板标准配置）。
+//
+// 缺失这段会导致：Gradle 把产物写到 android/app/build/outputs/apk/debug/，
+// 而 flutter_tools 去 <repo>/build/app/outputs/flutter-apk/app-debug.apk 找回填的 APK，
+// 于是报 "Gradle build failed to produce an .apk file"（PR1a CI build-android 失败的根因）。
+val newBuildDir: Directory =
+    rootProject.layout.buildDirectory
+        .dir("../../build")
+        .get()
+rootProject.layout.buildDirectory.value(newBuildDir)
+
+subprojects {
+    val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
+    project.layout.buildDirectory.value(newSubprojectBuildDir)
+}
+subprojects {
+    project.evaluationDependsOn(":app")
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }

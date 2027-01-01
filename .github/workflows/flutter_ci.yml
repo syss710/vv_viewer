@@ -106,12 +106,47 @@ jobs:
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile
 
+      - name: Assert build files not rewritten by Flutter migrators
+        run: |
+          set -e
+          echo "--- android/app/build.gradle.kts defaultConfig ---"
+          sed -n '/defaultConfig {/,/^    }/p' android/app/build.gradle.kts
+          # Flutter 的 MinSdkVersionMigration 会把 minSdk = <16..23> 改写为
+          # minSdk = flutter.minSdkVersion（3.41 默认 24，与 bVNC/common 等 23 模块冲突）。
+          # 仓库用变量间接引用规避；此处断言改写没有发生（构建后检查，构建期就会跑迁移器）。
+          if grep -vE '^\s*//' android/app/build.gradle.kts | grep -qE 'minSdk\s*=\s*flutter\.minSdkVersion'; then
+            echo "::error::minSdk 被 Flutter 迁移器改写为 flutter.minSdkVersion，23 丢失"
+            exit 1
+          fi
+          if ! grep -vE '^\s*//' android/app/build.gradle.kts | grep -qE 'minSdk\s*=\s*vvMinSdk'; then
+            echo "::error::minSdk 未使用 vvMinSdk 间接引用，可能被迁移器改写"
+            exit 1
+          fi
+          if ! grep -qE '^val vvMinSdk = 23' android/app/build.gradle.kts; then
+            echo "::error::vvMinSdk 未定义为 23"
+            exit 1
+          fi
+          # Flutter 的 gradle migrators 也可能改写根构建脚本，断言 buildDir 重定向仍在
+          if ! grep -q 'newBuildDir' android/build.gradle.kts; then
+            echo "::error::android/build.gradle.kts 的 buildDir 重定向丢失，APK 不会落到 build/app/outputs/flutter-apk"
+            exit 1
+          fi
+          echo "OK: minSdk=23 preserved, buildDir redirect intact"
+
       - name: Build debug APK (arm64 only)
         run: flutter build apk --debug --target-platform android-arm64
 
       - name: Verify APK contains arm64-v8a only
         run: |
           APK=build/app/outputs/flutter-apk/app-debug.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error::未找到 $APK"
+            echo "--- build/app/outputs 树 ---"
+            find build/app/outputs -name '*.apk' 2>/dev/null || echo "(无任何 apk)"
+            echo "--- android/app/build 树 ---"
+            find android/app/build -name '*.apk' 2>/dev/null || echo "(无)"
+            exit 1
+          fi
           ABIS=$(unzip -l "$APK" | grep -oE 'lib/[^/]+/' | sort -u)
           echo "--- ABIs found in APK ---"
           echo "$ABIS"

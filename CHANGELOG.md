@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - chore(tools): 新增 `tools/gate.sh`（G1–G13 逐条可单跑）、`tools/check_layers.sh`（G7 分层断言）、`tools/baseline.env`（门禁基线）、`tools/line_count_allowlist.txt`（存量超长文件豁免）
 - chore(scripts): 新增 `scripts/bootstrap_dev.sh` / `scripts/bootstrap_dev.ps1`（环境引导与版本校验）、`scripts/dev.sh`（setup/analyze/test/gate/build-debug/build-release/clean）
 - chore(hooks): 重写 `scripts/install_hooks.sh`：pre-commit 去掉 `--no-fatal-warnings`（避免本地绿 CI 红）、commit-msg 正则支持 `chore(design-system)` 等多段 scope、新增 pre-push 跑全量门禁
+- fix(build): `android/build.gradle.kts` 补回 Flutter 模板必备的子项目 `layout.buildDirectory` 重定向（`../../build`）。缺失时 Gradle 把 APK 写到 `android/app/build/outputs/apk/debug/`，而 `flutter_tools` 只去 `<repo>/build/app/outputs/flutter-apk/app-debug.apk` 取回填产物，于是 `flutter build apk` 报 `Gradle build failed to produce an .apk file`（CI build-android 失败的根因，仓库历史上从未构建成功过）
+- fix(build): `minSdk` 改用 `val vvMinSdk = 23` 间接引用。`MinSdkVersionMigration` 的正则 `(?<=^\s*)minSdk(Version)?\s*=\s*(1[6789]|2[0123])(?=\s*(?://|$))` 会命中 `minSdk = 23` 并原地改写为 `minSdk = flutter.minSdkVersion`（3.41 默认 24），导致每次构建后构建脚本被篡改、模块间 minSdk 冲突；走变量名后正则不命中
+- fix(build): `gradle.properties` 增加 `disable-abi-filtering=true`。Flutter 3.35+ 会给 `buildTypes` 注入 `armeabi-v7a/arm64-v8a/x86_64`，AGP 与 `defaultConfig` 的 `abiFilters` 取并集，会稀释「只出 arm64」的约束，而 `remoteClientLib` 带 4 个 ABI 的 `.so`
+- test(ci): build-android 新增断言步骤，检查 `minSdk` 未被迁移器改写、`buildDir` 重定向仍在，并校验 APK 存在后再做 ABI 检查（缺失时打印两处产物树便于定位）
 
 ### Fixed
 - Connection state cross-contamination between external and Flutter calls

@@ -5,6 +5,16 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// 显式写 23 与 bVNC/common/pubkeyGenerator/remoteClientLib 保持一致；
+// 不能用 flutter.minSdkVersion（Flutter 3.41 默认为 24，会导致模块间 minSdk 冲突）。
+//
+// 注意：这里必须用「局部变量间接引用」而不是直接写 minSdk = 23。
+// Flutter 每次构建都会跑 MinSdkVersionMigration，其正则
+//   (?<=^\s*)minSdk(Version)?\s*=\s*(1[6789]|2[0123])(?=\s*(?://|$))
+// 会命中「minSdk = <16~23 的字面量>」并原地改写为 minSdk = flutter.minSdkVersion。
+// 走变量名后该正则不命中，23 得以保留。
+val vvMinSdk = 23
+
 android {
     namespace = "com.vvviewer.vv_viewer"
     compileSdk = 36
@@ -20,13 +30,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.vvviewer.vv_viewer"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        // 显式写 23 与 bVNC/common/pubkeyGenerator/remoteClientLib 保持一致；
-        // 不能用 flutter.minSdkVersion（Flutter 3.41 默认为 24，会导致模块间 minSdk 冲突）。
-        minSdk = 23
+        // 用 vvMinSdk 间接引用（见文件顶部说明），避免被 Flutter 迁移器改写。
+        minSdk = vvMinSdk
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
