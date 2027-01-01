@@ -21,7 +21,8 @@ allprojects {
 extra["toolsVersion"] = "35.0.0"
 extra["compileApi"] = 35
 extra["targetApi"] = 35
-extra["minApi"] = 23
+// 与各模块 defaultConfig.minSdk 保持一致（24），避免阅读时误判。
+extra["minApi"] = 24
 
 // 把 Gradle 输出目录从 android/build 重定向到仓库根 build/（Flutter 模板标准配置）。
 //

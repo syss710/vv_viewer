@@ -5,15 +5,22 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// 显式写 23 与 bVNC/common/pubkeyGenerator/remoteClientLib 保持一致；
-// 不能用 flutter.minSdkVersion（Flutter 3.41 默认为 24，会导致模块间 minSdk 冲突）。
+// minSdk 与 bVNC/common/pubkeyGenerator/remoteClientLib 保持一致，取 24。
 //
-// 注意：这里必须用「局部变量间接引用」而不是直接写 minSdk = 23。
+// 为什么是 24 而不是 23：Flutter 3.41 默认 minSdk 为 24，且 Flutter 插件链
+// （shared_preferences_android 2.5.5 等）已硬性要求 24。若 app 停在 23，
+// `:app:processDebugMainManifest` 会报
+//   uses-sdk:minSdkVersion 23 cannot be smaller than version 24
+//   declared in library [:shared_preferences_android]
+// 直接构建失败。24 也是 Flutter 官方当前支持的最小 API。
+//
+// 为什么用局部变量间接引用而不是直接写 minSdk = 24：
 // Flutter 每次构建都会跑 MinSdkVersionMigration，其正则
 //   (?<=^\s*)minSdk(Version)?\s*=\s*(1[6789]|2[0123])(?=\s*(?://|$))
 // 会命中「minSdk = <16~23 的字面量>」并原地改写为 minSdk = flutter.minSdkVersion。
-// 走变量名后该正则不命中，23 得以保留。
-val vvMinSdk = 23
+// 当前值 24 虽已不落在正则区间内，但仍走变量名，避免将来调整回 23 时被静默改写，
+// 同时保持「minSdk 由单一常量决定」的可读性。
+val vvMinSdk = 24
 
 android {
     namespace = "com.vvviewer.vv_viewer"

@@ -8,7 +8,8 @@ android {
 
     defaultConfig {
         targetSdk = 35
-        minSdk = 23
+        // 24 与 Flutter 3.41 默认 minSdk 及所有 Flutter 插件对齐（见 app 模块说明）。
+        minSdk = 24
         ndk {
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
         }

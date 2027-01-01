@@ -18,7 +18,7 @@
 | Gradle | **8.13** | `android/gradle/wrapper/gradle-wrapper.properties` |
 | AGP / Kotlin | 8.9.1 / 1.9.22 | `android/settings.gradle.kts` |
 | compileSdk / targetSdk | **36** | `android/app/build.gradle.kts` |
-| minSdk | **23** | app 及各原生模块显式声明，必须一致 |
+| minSdk | **24** | app 及各原生模块显式声明，必须一致（Flutter 插件已要求 24） |
 | ABI | **仅 arm64-v8a** | `abiFilters` + `--target-platform android-arm64` |
 
 > **两个致命坑，先记住**
@@ -196,9 +196,30 @@ AAR 没进 mavenLocal，或 `~/.m2` 被清理。重跑 `bash scripts/dev.sh setu
 wrapper 未入库或被误删。`git ls-files android/gradlew` 应有输出；缺失则
 `cd android && gradle wrapper --gradle-version 8.13` 重新生成并提交。
 
-### `minSdkVersion 23 cannot be smaller than 24`
+### `uses-sdk:minSdkVersion 23 cannot be smaller than version 24 declared in library [:shared_preferences_android]`
 
-app 模块误用了 `flutter.minSdkVersion`（Flutter 3.41 默认为 24）。app 必须显式 `minSdk = 23`。
+app 模块的 minSdk 低于 Flutter 插件要求的 24。**全项目 minSdk 统一为 24**（Flutter 3.41 默认值，
+`shared_preferences_android` 等插件已硬性要求）。五个模块都要一致：
+`app`、`bVNC`、`common`、`remoteClientLib`、`pubkeyGenerator`。
+
+注意 app 模块写的是 `minSdk = vvMinSdk`（值为 24），**不能直接写字面量 23**——
+Flutter 每次构建都会跑 `MinSdkVersionMigration`，把 `minSdk = <16~23>` 原地改写为
+`minSdk = flutter.minSdkVersion`，导致构建脚本被静默篡改。CI 有断言守着这一点。
+
+### `Gradle build failed to produce an .apk file`
+
+`android/build.gradle.kts` 缺少 Flutter 模板必备的子项目 buildDir 重定向。Gradle 把 APK 写到
+`android/app/build/outputs/apk/debug/`，而 `flutter build apk` 只去
+`<repo>/build/app/outputs/flutter-apk/app-debug.apk` 取产物。补回这段即可：
+
+```kotlin
+val newBuildDir: Directory = rootProject.layout.buildDirectory.dir("../../build").get()
+rootProject.layout.buildDirectory.value(newBuildDir)
+subprojects {
+    val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
+    project.layout.buildDirectory.value(newSubprojectBuildDir)
+}
+```
 
 ### `Inconsistent JVM-target` / `Invalid source release: 21`
 

@@ -7,7 +7,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 23
+        // 24 与 Flutter 3.41 默认 minSdk 及 all Flutter 插件对齐
+        // （shared_preferences_android 2.5.5 硬性要求 24，23 会导致 Manifest 合并失败）。
+        minSdk = 24
         targetSdk = 35
         vectorDrawables.useSupportLibrary = true
     }

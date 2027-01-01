@@ -112,26 +112,35 @@ jobs:
           echo "--- android/app/build.gradle.kts defaultConfig ---"
           sed -n '/defaultConfig {/,/^    }/p' android/app/build.gradle.kts
           # Flutter 的 MinSdkVersionMigration 会把 minSdk = <16..23> 改写为
-          # minSdk = flutter.minSdkVersion（3.41 默认 24，与 bVNC/common 等 23 模块冲突）。
-          # 仓库用变量间接引用规避；此处断言改写没有发生（构建后检查，构建期就会跑迁移器）。
+          # minSdk = flutter.minSdkVersion；仓库用 vvMinSdk 变量间接引用规避。
+          # 另：全项目 minSdk 统一为 24，需与 Flutter 插件（如
+          # shared_preferences_android 要求 24）对齐，否则 Manifest 合并失败。
           if grep -vE '^\s*//' android/app/build.gradle.kts | grep -qE 'minSdk\s*=\s*flutter\.minSdkVersion'; then
-            echo "::error::minSdk 被 Flutter 迁移器改写为 flutter.minSdkVersion，23 丢失"
+            echo "::error::minSdk 被 Flutter 迁移器改写为 flutter.minSdkVersion"
             exit 1
           fi
           if ! grep -vE '^\s*//' android/app/build.gradle.kts | grep -qE 'minSdk\s*=\s*vvMinSdk'; then
             echo "::error::minSdk 未使用 vvMinSdk 间接引用，可能被迁移器改写"
             exit 1
           fi
-          if ! grep -qE '^val vvMinSdk = 23' android/app/build.gradle.kts; then
-            echo "::error::vvMinSdk 未定义为 23"
+          if ! grep -qE '^val vvMinSdk = 24' android/app/build.gradle.kts; then
+            echo "::error::vvMinSdk 未定义为 24"
             exit 1
           fi
+          # 4 个原生模块必须同为 24，否则 Manifest 合并会因 minSdk 不一致失败
+          for f in android/bVNC/build.gradle.kts android/common/build.gradle.kts \
+                   android/remoteClientLib/build.gradle.kts android/pubkeyGenerator/build.gradle.kts; do
+            if ! grep -vE '^\s*//' "$f" | grep -qE 'minSdk\s*=\s*24'; then
+              echo "::error::$f 的 minSdk 不是 24，与 app 模块不一致会触发 Manifest 合并失败"
+              exit 1
+            fi
+          done
           # Flutter 的 gradle migrators 也可能改写根构建脚本，断言 buildDir 重定向仍在
           if ! grep -q 'newBuildDir' android/build.gradle.kts; then
             echo "::error::android/build.gradle.kts 的 buildDir 重定向丢失，APK 不会落到 build/app/outputs/flutter-apk"
             exit 1
           fi
-          echo "OK: minSdk=23 preserved, buildDir redirect intact"
+          echo "OK: minSdk=24 preserved across all modules, buildDir redirect intact"
 
       - name: Build debug APK (arm64 only)
         run: flutter build apk --debug --target-platform android-arm64

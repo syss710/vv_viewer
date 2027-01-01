@@ -91,7 +91,7 @@ Working configuration:
 - **Kotlin**: 1.9.22
 - **Java**: 17
 - **compileSdk**: 35 (app: 36)
-- **minSdk**: 23
+- **minSdk**: 24
 
 Key files:
 - `android/settings.gradle.kts` - plugin versions and module includes
@@ -348,7 +348,7 @@ bash scripts/dev.sh gate            # 全量门禁
 | JDK | 17（禁 21） | 各模块 `build.gradle.kts` |
 | Gradle | 8.13 | `gradle-wrapper.properties` |
 | compileSdk/targetSdk | 36 | `android/app/build.gradle.kts` |
-| minSdk | 23 | app 显式声明（不可用 `flutter.minSdkVersion`） |
+| minSdk | 24 | 5 个模块必须一致；app 用 `vvMinSdk` 间接引用防迁移器改写 |
 | ABI | 仅 arm64-v8a | `abiFilters` + `--target-platform android-arm64` |
 
 ## Documentation
