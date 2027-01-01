@@ -2,41 +2,64 @@ name: Flutter CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [dev]
+    tags: ['v*']
   pull_request:
-    branches: [main, develop]
+    branches: [dev]
+
+# 同一 ref 只保留最新 run：PR 上取消旧 run，dev/tag 上不取消（避免半截发布）
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   analyze:
     name: Analyze
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
-          channel: 'stable'
+          flutter-version-file: .fvmrc
+          channel: stable
+          cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Analyze code
-        run: flutter analyze
+        run: flutter analyze --fatal-infos
 
   test:
     name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
-          channel: 'stable'
+          flutter-version-file: .fvmrc
+          channel: stable
+          cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Run tests
         run: flutter test --reporter compact
@@ -45,48 +68,111 @@ jobs:
     name: Build Android
     runs-on: ubuntu-latest
     needs: [analyze, test]
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.24.0'
-          channel: 'stable'
-
       - uses: actions/setup-java@v4
         with:
+          distribution: temurin
           java-version: '17'
 
-      - name: Install dependencies
-        run: flutter pub get
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          channel: stable
+          cache: true
 
-      - name: Build debug APK
-        run: flutter build apk --debug
-        env:
-          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+      - name: Publish sqlcipher AAR to mavenLocal
+        run: |
+          mvn -q -B install:install-file \
+            -Dfile=android/common/aars/android-database-sqlcipher-4.5.4.aar \
+            -DgroupId=com.undatech.sqlcipher \
+            -DartifactId=android-database-sqlcipher \
+            -Dversion=4.5.4 \
+            -Dpackaging=aar \
+            -DgeneratePom=true
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/common/aars/*.aar') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Assert build files not rewritten by Flutter migrators
+        run: |
+          set -e
+          echo "--- android/app/build.gradle.kts defaultConfig ---"
+          sed -n '/defaultConfig {/,/^    }/p' android/app/build.gradle.kts
+          # Flutter 的 MinSdkVersionMigration 会把 minSdk = <16..23> 改写为
+          # minSdk = flutter.minSdkVersion；仓库用 vvMinSdk 变量间接引用规避。
+          # 另：全项目 minSdk 统一为 24，需与 Flutter 插件（如
+          # shared_preferences_android 要求 24）对齐，否则 Manifest 合并失败。
+          if grep -vE '^\s*//' android/app/build.gradle.kts | grep -qE 'minSdk\s*=\s*flutter\.minSdkVersion'; then
+            echo "::error::minSdk 被 Flutter 迁移器改写为 flutter.minSdkVersion"
+            exit 1
+          fi
+          if ! grep -vE '^\s*//' android/app/build.gradle.kts | grep -qE 'minSdk\s*=\s*vvMinSdk'; then
+            echo "::error::minSdk 未使用 vvMinSdk 间接引用，可能被迁移器改写"
+            exit 1
+          fi
+          if ! grep -qE '^val vvMinSdk = 24' android/app/build.gradle.kts; then
+            echo "::error::vvMinSdk 未定义为 24"
+            exit 1
+          fi
+          # 4 个原生模块必须同为 24，否则 Manifest 合并会因 minSdk 不一致失败
+          for f in android/bVNC/build.gradle.kts android/common/build.gradle.kts \
+                   android/remoteClientLib/build.gradle.kts android/pubkeyGenerator/build.gradle.kts; do
+            if ! grep -vE '^\s*//' "$f" | grep -qE 'minSdk\s*=\s*24'; then
+              echo "::error::$f 的 minSdk 不是 24，与 app 模块不一致会触发 Manifest 合并失败"
+              exit 1
+            fi
+          done
+          # Flutter 的 gradle migrators 也可能改写根构建脚本，断言 buildDir 重定向仍在
+          if ! grep -q 'newBuildDir' android/build.gradle.kts; then
+            echo "::error::android/build.gradle.kts 的 buildDir 重定向丢失，APK 不会落到 build/app/outputs/flutter-apk"
+            exit 1
+          fi
+          echo "OK: minSdk=24 preserved across all modules, buildDir redirect intact"
+
+      - name: Build debug APK (arm64 only)
+        run: flutter build apk --debug --target-platform android-arm64
+
+      - name: Verify APK contains arm64-v8a only
+        run: |
+          APK=build/app/outputs/flutter-apk/app-debug.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error::未找到 $APK"
+            echo "--- build/app/outputs 树 ---"
+            find build/app/outputs -name '*.apk' 2>/dev/null || echo "(无任何 apk)"
+            echo "--- android/app/build 树 ---"
+            find android/app/build -name '*.apk' 2>/dev/null || echo "(无)"
+            exit 1
+          fi
+          ABIS=$(unzip -l "$APK" | grep -oE 'lib/[^/]+/' | sort -u)
+          echo "--- ABIs found in APK ---"
+          echo "$ABIS"
+          if echo "$ABIS" | grep -qE 'lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "::error::APK 含非 arm64 ABI，违反单 ABI 约束"
+            exit 1
+          fi
+          if ! echo "$ABIS" | grep -q 'lib/arm64-v8a/'; then
+            echo "::error::APK 未找到 lib/arm64-v8a/"
+            exit 1
+          fi
+          echo "OK: only arm64-v8a"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug.apk
+          name: app-debug-arm64
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
-
-  # Optional: Build iOS on macOS (uncomment if needed)
-  # build-ios:
-  #   name: Build iOS
-  #   runs-on: macos-latest
-  #   needs: [analyze, test]
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #
-  #     - uses: subosito/flutter-action@v2
-  #       with:
-  #         flutter-version: '3.24.0'
-  #         channel: 'stable'
-  #
-  #     - name: Install dependencies
-  #       run: flutter pub get
-  #
-  #     - name: Build iOS
-  #       run: flutter build ios --debug --no-codesign
+          if-no-files-found: error

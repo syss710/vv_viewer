@@ -20,24 +20,36 @@ VV Viewer 是一个 Android 应用，用于打开 .vv (virt-viewer) 文件并连
 
 ## 构建
 
+前置要求与环境搭建见 [docs/SETUP.md](docs/SETUP.md)（Flutter 3.41.6 / JDK 17 / Android SDK 36）。快速开始：
+
 ```bash
 cd /path/to/vv_viewer
 
-# 安装依赖
-flutter pub get
+# 一键引导：校验版本 + sqlcipher AAR 入 mavenLocal + pub get + 装 hooks
+bash scripts/bootstrap_dev.sh
 
-# Android APK (Debug)
-export JAVA_HOME="$JAVA_HOME"
-flutter build apk --debug
+# Android APK (Debug)，仅 arm64
+bash scripts/dev.sh build-debug
 
-# Android APK (Release)
-flutter build apk --release
+# Android APK (Release)，仅 arm64 + 输出 sha256
+bash scripts/dev.sh build-release
 ```
+
+> **只出 arm64-v8a。** 仓库只带 arm64 的预编译 `.so`（`android/app/src/main/jniLibs` 121 个），
+> 出多 ABI 包必现 `UnsatisfiedLinkError`。所有构建命令必须带 `--target-platform android-arm64`。
+
+产物路径：`build/app/outputs/flutter-apk/app-debug.apk`
+
+### 关于 Gradle wrapper
+
+`android/gradlew`、`android/gradlew.bat`、`android/gradle/wrapper/gradle-wrapper.jar` **已入库**，
+克隆即可构建。它们曾被 `android/.gitignore` 忽略，导致 CI 与新人克隆都报
+`No such file: android/gradlew`；请勿把这三行加回 `.gitignore`。
 
 ## 安装 APK
 
 ```bash
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
 ## 使用
@@ -105,12 +117,17 @@ lib/
 ## 测试
 
 ```bash
-# 运行所有测试
+# 运行所有测试（当前 268 条 / 18 文件）
 flutter test
 
 # 运行特定测试文件
 flutter test test/parsers/vv_parser_test.dart
+
+# 全量门禁（analyze + test + 13 条规则）
+bash tools/gate.sh all
 ```
+
+门禁清单见 [CLAUDE.md](CLAUDE.md#门禁13-条)；本地 hook 安装：`bash scripts/install_hooks.sh`。
 
 ## 架构
 

@@ -7,7 +7,8 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 23
+        // 24 与 Flutter 3.41 默认 minSdk 及所有 Flutter 插件对齐（见 app 模块说明）。
+        minSdk = 24
         targetSdk = 35
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

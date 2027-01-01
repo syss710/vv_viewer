@@ -91,7 +91,7 @@ Working configuration:
 - **Kotlin**: 1.9.22
 - **Java**: 17
 - **compileSdk**: 35 (app: 36)
-- **minSdk**: 23
+- **minSdk**: 24
 
 Key files:
 - `android/settings.gradle.kts` - plugin versions and module includes
@@ -284,20 +284,78 @@ test/
 └── widget_test.dart # Widget tests
 ```
 
-Current test count: 52 tests passing
+Current test count: 268 tests passing (18 files, ~4958 lines)
 
 ## CI/CD
 
 GitHub Actions workflow at `.github/workflows/flutter_ci.yml`:
-- Lint check (flutter analyze)
-- Unit tests
-- Android debug APK build
-- Artifact upload
+- Lint check (`flutter analyze --fatal-infos`, 0 issue 含 info)
+- Unit tests (`flutter test`)
+- Android debug APK build (arm64 only) + APK ABI assertion + artifact upload
+- Triggers: push/PR to `dev`, tags `v*`
+
+> 历史坑（已修复，勿回退）：
+> - 触发分支曾是 `main,develop`，而主干是 `dev` → CI 从未真正跑过
+> - Flutter 曾钉死 `3.24.0`，与 `pubspec.lock` 要求的 `>=3.38.4` / Dart `>=3.11.4` 冲突
+> - `android/gradlew` / `gradlew.bat` / `gradle-wrapper.jar` 曾被 `.gitignore` 忽略，现须入库
+> - sqlcipher AAR 需 `mvn install:install-file` 发布到 mavenLocal
+
+## 门禁（13 条）
+
+统一入口 `tools/gate.sh`（本地与 CI 同一脚本）：
+
+```bash
+bash tools/gate.sh all        # 全量
+bash tools/gate.sh G1         # 单条
+bash tools/gate.sh baseline   # 重新采集基线（tools/baseline.env）
+```
+
+| # | 门禁 | 判定 |
+|---|---|---|
+| G1 | 静态分析 | `flutter analyze --fatal-infos` = 0 issue |
+| G2 | 单测 | 全绿且 `skip` 净增 = 0 |
+| G3 | 用例数 | 单调不降（PR1a 基线 268；PR6 下限 358） |
+| G4 | `find.text` | `test/screens`/`test/features` 下 = 0（PR1a 记基线 125，PR3 归零） |
+| G5 | `find.byKey` | 计数不下降 |
+| G6 | 硬编码颜色 | `features`/`design_system` 下 `Colors.`（白名单 transparent/black）与 `Color(0x` = 0 |
+| G7 | 分层依赖 | 见 `tools/check_layers.sh` |
+| G8 | 单文件行数 | 新增 ≤250 / 存量 ≤300（豁免见 `tools/line_count_allowlist.txt`） |
+| G9 | 覆盖率 | `domain`+`data` ≥80%（PR2 起） |
+| G10 | 依赖白名单 | `pubspec` 变更须人工确认；PR1a 禁止新增依赖 |
+| G11 | 禁写项 | 新增 `print(` / `DateTime.now()` = 0 |
+| G12 | 迁移安全 | 迁移测试须含"落盘 JSON 不含 password"断言（PR2 起） |
+| G13 | 文档联动 | 触及 `tools/`、`pubspec`、`ports`、CI 须同 PR 改文档 |
+
+Hook 分档：`pre-commit` 只做 <3s 快扫；全量在 `pre-push` 与 CI。安装：`bash scripts/install_hooks.sh`。
+
+## 开发常用命令
+
+```bash
+bash scripts/bootstrap_dev.sh       # 环境引导（版本校验 + AAR + pub get）
+bash scripts/dev.sh build-debug     # debug APK（仅 arm64，含 ABI 断言）
+bash scripts/dev.sh test            # flutter test
+bash scripts/dev.sh gate            # 全量门禁
+```
+
+完整环境搭建见 `docs/SETUP.md`。
+
+## 版本矩阵（唯一真源）
+
+| 组件 | 版本 | 真源 |
+|---|---|---|
+| Flutter | 3.41.6 | `.fvmrc` |
+| Dart | 3.11.4 | `pubspec.yaml` 的 `sdk: ^3.11.4` |
+| JDK | 17（禁 21） | 各模块 `build.gradle.kts` |
+| Gradle | 8.13 | `gradle-wrapper.properties` |
+| compileSdk/targetSdk | 36 | `android/app/build.gradle.kts` |
+| minSdk | 24 | 5 个模块必须一致；app 用 `vvMinSdk` 间接引用防迁移器改写 |
+| ABI | 仅 arm64-v8a | `abiFilters` + `--target-platform android-arm64` |
 
 ## Documentation
 
+- `docs/SETUP.md` - 新人 8 步走通（环境搭建与踩坑）
 - `docs/TEST_PLAN.md` - Manual test cases and acceptance criteria
-- `docs/` - Architecture and integration docs
+- `docs/ARCHITECTURE.md` - 架构与分层
 - `CHANGELOG.md` - Version history
 
 ## Monitoring (TODO)
