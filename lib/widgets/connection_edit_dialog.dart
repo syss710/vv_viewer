@@ -5,9 +5,6 @@ import '../models/vv_connection.dart';
 import '../services/app_logger.dart';
 import '../services/pve_spice_service.dart';
 
-// RED-TEST (临时，红色验收用，勿入库)
-final _redProbe = Colors.red;
-
 /// 手动新增 / 编辑一条连接记录
 ///
 /// [initial] 为空时是"新增"，否则是编辑。
