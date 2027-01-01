@@ -25,6 +25,8 @@ import '../domain/services/ticket_policy.dart';
 import '../domain/services/ulid.dart';
 import '../domain/services/vv_parser.dart';
 
+export 'deep_link_host.dart' show DeepLinkHost;
+
 export 'deep_link_wiring.dart'
     show
         watchDeepLinks,

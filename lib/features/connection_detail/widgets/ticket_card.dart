@@ -15,7 +15,8 @@
 ///   就会以「A Timer is still pending」红掉（TC-048 的前提）。
 ///
 /// 归零后**停 timer 且不重启**（02-ux §5「Expired 停 tick」）：继续每秒重建一个
-/// 恒为 `00:00` 的组件是纯浪费，也会让 `pumpAndSettle` 永不 settle。
+/// 恒为 `00:00` 的组件是纯浪费，也会让 `pumpAndSettle` 永不 settle。**过期态
+/// 的 meter 是静态的**（[_TicketCardState._expiredMeter]），它连订阅都不做。
 library;
 
 import 'dart:async';
@@ -30,6 +31,7 @@ import '../../../core/theme/vv_text_styles.dart';
 import '../../../core/theme/vv_theme.dart';
 import '../../../design_system/widgets/status_chip.dart';
 import '../../../design_system/widgets/ticket_meter.dart';
+import '../../../domain/services/ticket_policy.dart';
 import '../../../providers.dart';
 import '../detail_controller.dart';
 
@@ -37,6 +39,10 @@ import '../detail_controller.dart';
 ///
 /// **无票据时不渲染轨道**（`showMeter == false`）：02-ux §5 第一、二行明确
 /// 「不启」（就绪与需登录都不显示进度条）。画一条满格的条会让人以为票快过期。
+///
+/// **例外是「已过期」**：§5 那一行要的是「红 + `00:00` + 进度条 0%」，而
+/// `TicketExpired` 不带 ttl，`showMeter` 会把它判成「无票据」——按那个判据
+/// 渲染出来的卡片只剩一颗红胶囊（见 [_TicketCardState._expiredMeter]）。
 class TicketCard extends ConsumerStatefulWidget {
   const TicketCard({super.key, required this.connectionId, required this.view});
 
@@ -101,7 +107,10 @@ class _TicketCardState extends ConsumerState<TicketCard>
             tone: _toneOf(view.cardKind),
             loading: view.cardKind == TicketCardKind.busy,
           ),
-          if (issuedAt != null && ttl != null) ...[
+          if (view.cardKind == TicketCardKind.expired) ...[
+            const SizedBox(height: VVSize.meterTopGap),
+            _expiredMeter(),
+          ] else if (issuedAt != null && ttl != null) ...[
             const SizedBox(height: VVSize.meterTopGap),
             _TickingMeter(issuedAt: issuedAt, ttl: ttl),
           ],
@@ -127,6 +136,39 @@ class _TicketCardState extends ConsumerState<TicketCard>
     TicketCardKind.busy => StatusChipTone.neutral,
     TicketCardKind.expired || TicketCardKind.failed => StatusChipTone.danger,
   };
+
+  /// 已过期态：**静态**的 `00:00` + 进度条 0%（02-ux §5「已过期 → 红 + `00:00`，
+  /// 进度条 0%」/ §2 J4「归零→红『票据已过期 00:00』+ 进度条 0%」）。
+  ///
+  /// ## 为什么不沿用 `showMeter`
+  ///
+  /// `TicketExpired` **不带 ttl**（见 `ticket_state.dart`）：`ttl` 恒为 null，于是
+  /// 「票归零了」与「从没取过票」在视图模型里长得一样，`showMeter` 两处都判假 →
+  /// meter 整块不渲染，卡片只剩一颗红胶囊。规格要的是「归零」这件事**看得见**。
+  ///
+  /// ## 参数怎么取
+  ///
+  /// `issuedAt = now - ttl`：`remaining` 恰为 0、`fraction` 恰为 0 → 倒计时恒
+  /// `00:00`、填充恒 0%，与「deadline 早于此刻」等价，且不依赖 `issuedAt` 是否
+  /// 还留在记录里。`now` 走注入的 `clockProvider`（G11：禁 `DateTime.now()`）。
+  /// `ttl` 缺省用 [TicketPolicy.ttl]（服务端 40s 窗口）：它只是分母，分子是 0，
+  /// 取什么值都不进画面。
+  ///
+  /// ## 为什么不订阅、不挂 tick
+  ///
+  /// 过期是终态，秒级时钟对它没有任何增量信息。这里只 `read` 一次时钟、不
+  /// `watch` `ticketClockProvider`、不持有 `Timer`——「只有 [_TickingMeter] 订阅
+  /// 时钟」这条原则因此仍然成立，`pumpAndSettle` 也不会因为多一个计时器而挂掉。
+  Widget _expiredMeter() {
+    final now = ref.read(clockProvider).now();
+    final ttl = widget.view.ttl ?? TicketPolicy.ttl;
+    return TicketMeter(
+      key: const ValueKey<String>(Keys.detailTicketMeter),
+      issuedAt: now.subtract(ttl),
+      ttl: ttl,
+      now: now,
+    );
+  }
 }
 
 /// **唯一**订阅秒级时钟的叶子：每秒只重建自己与里面的 `TicketMeter`。
