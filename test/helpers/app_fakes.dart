@@ -7,6 +7,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
 import 'package:vv_viewer/domain/models/connection.dart';
 import 'package:vv_viewer/domain/models/pve_host.dart';
 import 'package:vv_viewer/domain/models/settings.dart';
@@ -187,14 +189,34 @@ class FakeConnectionRepository implements ConnectionRepository {
 /// 所以「启动了没有、启动了几次、参数对不对」全部靠这个 Fake 断言
 /// （04-test-plan §2.7 N-1：不上报「会话可用」）。
 class FakeSessionLauncher implements SessionLauncher {
-  FakeSessionLauncher({this.available = true, this.launchSucceeds = true});
+  FakeSessionLauncher({
+    this.available = true,
+    this.launchSucceeds = true,
+    this.failureCode = 'LAUNCH_ERROR',
+    this.throwPlatformError = false,
+  });
 
   bool available;
   bool launchSucceeds;
 
+  /// 失败时 `SpiceLaunchResult.error` 的字面量。
+  ///
+  /// 默认 `LAUNCH_ERROR`（既有用例的口径，一字未改）。Q2-A 的降级块只有原生
+  /// 返回 `ASPICE_NOT_INSTALLED`（内嵌二进制不可用）时才该出现，因此新增本
+  /// 字段让用例能造出那个码——见
+  /// `test/features/connection_detail/aspice_fallback_test.dart`。
+  String failureCode;
+
+  /// 置 true 后 [launchSession] 抛 `PlatformException`（R11 的通道异常分支）。
+  bool throwPlatformError;
+
   int launchCount = 0;
   int launchWithFileCount = 0;
   int endCount = 0;
+
+  /// [openStore] 被调次数（降级块的「前往应用商店」断言用）。
+  int openStoreCount = 0;
+
   final List<SessionLaunchRequest> requests = [];
 
   @override
@@ -204,9 +226,12 @@ class FakeSessionLauncher implements SessionLauncher {
   Future<SpiceLaunchResult> launchSession(SessionLaunchRequest request) async {
     launchCount++;
     requests.add(request);
+    if (throwPlatformError) {
+      throw PlatformException(code: 'CHANNEL_ERROR');
+    }
     return launchSucceeds
         ? SpiceLaunchResult(success: true)
-        : SpiceLaunchResult(success: false, error: 'LAUNCH_ERROR');
+        : SpiceLaunchResult(success: false, error: failureCode);
   }
 
   @override
@@ -227,7 +252,10 @@ class FakeSessionLauncher implements SessionLauncher {
   }
 
   @override
-  Future<bool> openStore() async => true;
+  Future<bool> openStore() async {
+    openStoreCount++;
+    return true;
+  }
 }
 
 /// `.vv` 读取 Fake：可按 URI 预设内容或失败。

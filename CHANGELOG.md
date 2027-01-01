@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### PR6：S6 测试收口 + 文档（W7.2–W7.5 + W8.1）
+- test(golden): **W7.4 golden 10 张**。`test/flutter_test_config.dart`（固定 VVMono + Roboto + 中文字族 + 容差 0.1% 比较器；`test/fonts/VVTestCJK.otf` 815 字子集，Sarasa Gothic SC / OFL 1.1，不进 pubspec assets）+ `test/goldens/`（库有数据浅/深、库空态浅/深、详情即将过期浅/深、详情已过期浅/深、320×640、390×844@200% + A5 8 页 `takeException()==null`）。golden 是**真字形**（非 Ahem 方块）——实测固定前拉丁 401.0 / 中文 300.75（1em 方块）→ 固定后 241.0 / 180.75。`test/fonts/README.md` 给重建子集命令与「先重建再更新基线」纪律
+- test(data): **W7.2 / W7.3 / W7.5 对账 + 补 19 条**（`scripts` 口径：对账不重写）。W7.2 七项全部达成（PR3 删旧实际删 139 条 widget 用例，台账已按现状更新）；W7.3 五类（深链/跨页同步/30s 剪贴板/autostart 守卫/E7）全有自动化证据；W7.5 主干齐（fixtures 8 条迁移样本、seed 拆 library/detail、Fake 家族 + pumpApp）。补 19 条 / 3 文件：`detail_resume_recalc_test`（A10 回前台重算，P0）、`aspice_fallback_test`（aSPICE 降级，P1）、`deep_link_wiring_test`（深链接线层，P1）。报告 `docs/pr6-test-ledger.md`
+- docs: **W8.1 文档**。新建 `CONTRIBUTING.md`（分支/Conventional Commits/13 门禁/PR 7 段与评审清单/凭据红线）、`DEV_PLAYBOOK.md`（环境/命令/15 个常见坑）、`docs/RELEASE_NOTES.md`（v1.1.0 候选四段：新增/变更/已知限制/验证）；更新 `README.md`（去 noVNC 宣称、测试数 740→778）、`CLAUDE.md`（测试数、门禁表、PR 流程）、`docs/ARCHITECTURE.md`（PR5 后真实分层/TicketCoordinator/状态机/数据 v2/迁移/深链）、`docs/TEST_PLAN.md`（四层金字塔/golden/A1–A11 映射/Gate C 准出）
+
+
 #### PR5：S5 开关与清理 + W7.1 数据层测试（W6.1–W6.3 + W7.1）
 - feat(settings): 设置骨架（W6.1）。`lib/features/settings/`（settings_controller + settings_sheet）：外观分段 / 凭据计数 / 存储说明的占位，**MVP 无入口**（首页不加设置按钮，02-ux §4.5）；凭据计数 key `k_cred_count` / `k_cred_none`；`pve_host_card` 占位恒不渲染（TC-072）
 - feat(switches): 开关接线（W6.2）。**`ticketPreflight` 接线**：`TicketPolicy.launchThreshold(preflight)`（true→15s、false→`safetyMargin` 5s），消费点 `TicketCoordinator.ensureFreshTicket` 与 `TicketStateMachine.bandOf`（新增 preflight 形参贯通 `resolve`）；以函数注入 `TicketCoordinator({bool Function()? preflight})`——不 watch `settingsProvider`，避免设置未就绪触发重建清缓存。**翻转演练**：余 14s/11s/8s 时 true 重取、false 用缓存；余 39s/4s/0s 两端一致（`docs/pr5-gate-drill.md` + `ticket_preflight_switch_test.dart` 9 条）。`nativeHud` 编译期关（`lib/app/app_switches.dart`，`bool.fromEnvironment('NATIVE_HUD', defaultValue: false)`）。读取容错已由 `SettingsStore` 的三态落默认保证
@@ -92,6 +98,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - test(ci): build-android 新增断言步骤，检查 `minSdk` 未被迁移器改写、`buildDir` 重定向仍在，并校验 APK 存在后再做 ABI 检查（缺失时打印两处产物树便于定位）
 
 ### Fixed
+- fix(deep-link): **D-1/D-2 深链永不导航（PR6，P0）**。`DeepLinkHost` 原挂在 `ProviderScope → DeepLinkHost → VvApp`（在 `MaterialApp.router` **之上**），而 go_router 17.5 的 `InheritedGoRouter` 由 `builderWithNav` 包在 `_CustomNavigator` 外面、`MaterialApp` 的 `builder` 在它之上——所以 `context.push` 找不到 GoRouter（抛异常被 `watchDeepLinks` 的 catch 吞掉）→ **冷启/暖启深链永远不导航**（解析+落库正常，就是不跳页）；同因 `ScaffoldMessenger.maybeOf(context)` 恒 null（D-2，TC-108 失败文案不显示）。修法：`DeepLinkHost` 拆到 `lib/app/deep_link_host.dart`，显式注入 `push`（`router.push`）与 `scaffoldMessengerKey`；`VvApp` 加 `readInitialLink`/`linkStream` 参数并在 `MaterialApp.router` 的 `builder` 里挂 `DeepLinkHost`；`bootstrap` 不再在 `runApp` 包它。补 D-1 导航 3 条 + D-2 SnackBar 2 条（用 `DetailPage.id` + `matches.last.matchedLocation` + `canPop()` 断言，因 `currentConfiguration.uri` 在 `push` 后不更新）
+- fix(detail): **已过期态不显示 `00:00`（PR6）**。`TicketCard` 只在 `issuedAt != null && ttl != null` 渲染 `TicketMeter`，而 `TicketExpired` 无 ttl → 过期态 meter 整块空白。02-ux §5 明确「已过期 = 红 + `00:00`，进度条 0%」。修法：过期态渲染静态 `TicketMeter`（`issuedAt = now - ttl` 使 remaining≡0 / fraction≡0；**不挂新 timer**，只 `ref.read(clockProvider)` 一次）。golden 重出 `w74_detail_expired_{light,dark}` + `w74_detail_expired_textscale2_light`
+- chore: 清理 PR6 工作期间的临时探针（`test/zz_probe_test.dart`、`test/zz_tmp_probe_test.dart` 与 `deep_link_wiring.dart` 的调试 `print`）——**净 diff 为 0**（这些文件/行未进入最终提交；base 版 5e9162a 本无该 print）
+
 - fix(security): **`PasswordRow._clearClipboardIfOurs` 改为比对剪贴板内容（PR5）**。原只按 `_copiedAt != null` 判断（只说明「我们复制过」）；现记住写入值、清空前 `Clipboard.getData` 读回比对——**内容仍是我们放进去的那份才清**，被用户换成别的就不动（30s 到点不再误删用户刚复制的内容）。`detail_password_test` 的剪贴板桩升级为内存剪贴板 + 补 1 条「复制密码后又复制别的 → 30s 仍保留用户内容」
 - fix(gateway): **`pve_direct_gateway_impl` 合并迁移写入失败仍删旧键（PR5）**——改为 `if (await save(...)) { await delete(...); }`；同时删掉 `hasSessionPassword` 的 `replace` 死分支（`mergeConnections` 是 `||` 语义，该分支永假）并改正写反的注释
 - chore: 3 处 trailing whitespace（`vv_toast.dart:73`、`fresh_ticket.dart:22`、`pve_direct_controller.dart:198`）

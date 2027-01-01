@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../core/log.dart';
+import '../core/theme/keys.dart';
 import '../providers.dart';
 import 'deep_link.dart';
 import 'routes.dart';
@@ -35,17 +36,30 @@ Future<StreamSubscription<Uri>?> watchDeepLinks(
   DeepLinkResolver resolver, {
   required Future<Uri?> Function() readInitial,
   required Stream<Uri> stream,
+  required void Function(String location) push,
+  GlobalKey<ScaffoldMessengerState>? messenger,
 }) async {
   Future<void> handle(Uri uri) async {
     try {
-      final result = await openDeepLink(context, resolver, uri);
+      final result = await openDeepLink(context, resolver, uri, push: push);
       if (!context.mounted) return;
       final message = deepLinkFailureMessage(result, resolver);
       if (message != null) {
         // 失败留给提示通道展示，绝不导航（J5：留在库里）。
-        ScaffoldMessenger.maybeOf(context)
+        //
+        // 走注入的根 messenger，**不** `ScaffoldMessenger.maybeOf(context)`：
+        // 宿主的 context 在 go_router 的 `InheritedGoRouter` 之上、不在任何
+        // `Scaffold` 之下（见 `deep_link_host.dart` 文件头），`maybeOf` 恒 null，
+        // TC-108 的失败文案用户永远看不到（D-2）。null 时降级为只记日志。
+        final messengerState = messenger?.currentState;
+        messengerState
           ?..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(message)));
+          ..showSnackBar(
+            SnackBar(
+              key: const ValueKey<String>(Keys.toast),
+              content: Text(message),
+            ),
+          );
       }
     } catch (e) {
       Log.error(LogTags.router, 'deep link: unexpected failure', e);
@@ -100,8 +114,9 @@ final deepLinkResolverProvider = Provider<DeepLinkResolver>(
 Future<DeepLinkResult> openDeepLink(
   BuildContext context,
   DeepLinkResolver resolver,
-  Uri uri,
-) async {
+  Uri uri, {
+  void Function(String location)? push,
+}) async {
   final result = await resolver.resolve(uri);
   final location = switch (result) {
     DeepLinkVvFile(:final location) => location,
@@ -110,6 +125,15 @@ Future<DeepLinkResult> openDeepLink(
     // 这里只负责「留在 `/`」。
     DeepLinkInvalid() => null,
   };
-  if (location != null && context.mounted) context.push(location);
+  if (location != null) {
+    // 优先用注入的 push（生产 = `GoRouter.push` 本身）。没有时退回
+    // `context.push`：那条路要求 context 在 `InheritedGoRouter` 之下，
+    // 只对「从页面里调用」成立（`ConnectionActions.openVv` 就是这种）。
+    if (push != null) {
+      push(location);
+    } else if (context.mounted) {
+      context.push(location);
+    }
+  }
   return result;
 }

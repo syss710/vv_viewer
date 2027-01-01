@@ -47,16 +47,20 @@ Connection detailPve({
 }
 
 /// 手动连接（非 pve → `TicketReady`）。
+///
+/// [host] 可改：深链 upsert 按 `naturalKey`（host/port）命中已有记录，
+/// 所以「深链会更新哪一条」由种子决定的用例需要能把 host 对齐。
 Connection detailManual({
   String id = '01JDETAILMAN00000000000B',
   String? title = '家里的 NAS',
+  String host = '10.0.0.5',
 }) {
   return Connection(
     id: id,
     source: ConnectionSource.manual,
     type: ConnectionType.spice,
     title: title,
-    host: '10.0.0.5',
+    host: host,
     port: 5900,
     createdAt: detailBase.subtract(const Duration(days: 2)),
   );

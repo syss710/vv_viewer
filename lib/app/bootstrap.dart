@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,7 +11,6 @@ import '../domain/ports/credential_store.dart';
 import '../domain/services/clock.dart';
 import '../providers.dart';
 import 'app.dart';
-import 'deep_link.dart';
 
 /// 迁移结果。**必须**在首帧前就已确定，页面据此决定是否显示只读横幅。
 ///
@@ -87,20 +84,20 @@ Future<BootstrapResult> bootstrap({
       bootstrapResultProvider.overrideWithValue(result),
       ...overrides,
     ];
-    if (readInitialLink != null && linkStream != null) {
-      runApp(
-        ProviderScope(
-          overrides: overridesWithPrefs,
-          child: DeepLinkHost(
-            readInitialLink: readInitialLink,
-            linkStream: linkStream,
-            child: const VvApp(),
-          ),
-        ),
-      );
-    } else {
-      runApp(ProviderScope(overrides: overridesWithPrefs, child: const VvApp()));
-    }
+    // 深链接线**不在**这里包树了（D-1 修复）：宿主必须挂在 `MaterialApp`
+    // 之下，否则 `context.push` 找不到 GoRouter、`ScaffoldMessenger` 恒 null。
+    // 现在只把两个平台出口交给 `VvApp`，由它的 `builder` 在路由之内挂宿主。
+    runApp(
+      ProviderScope(
+        overrides: overridesWithPrefs,
+        child: readInitialLink != null && linkStream != null
+            ? VvApp(
+                readInitialLink: readInitialLink,
+                linkStream: linkStream,
+              )
+            : const VvApp(),
+      ),
+    );
   }
   return result;
 }
@@ -177,68 +174,4 @@ class _NoopCredentialStore implements CredentialStore {
 
   @override
   Future<bool> delete(String key) async => true;
-}
-/// 深链监听的**宿主**：一个不渲染任何东西的 `ConsumerStatefulWidget`。
-///
-/// 为什么不是 `bootstrap()` 里直接 `ref.read`：`runApp` 之后才存在
-/// `ProviderScope`，而 `deepLinkResolverProvider` 需要读它。宿主挂在
-/// `ProviderScope` 之内、`VvApp` 之外，于是拿得到 `ref`，又不影响路由表
-/// （`VvApp` 仍是 root，`initialLocation` 仍恒为 `/`）。
-///
-/// 为什么在 `initState` 里 `addPostFrameCallback` 而不是直接跑：冷启的初始
-/// link 要 `push` 到 `/` 之上，首帧必须**先**把库页立起来——否则会出现
-/// 「栈里只有详情、返回退出 App」（P0-4 的复发）。等一帧再 push，
-/// 栈必然是 `[库, 详情]`。
-///
-/// 监听失败一律只记日志：深链坏掉是「打不开那个文件」，不是「App 起不来」。
-class DeepLinkHost extends ConsumerStatefulWidget {
-  const DeepLinkHost({
-    super.key,
-    required this.readInitialLink,
-    required this.linkStream,
-    required this.child,
-  });
-
-  /// `AppLinks().getInitialLink` 的等价物；null 表示这次启动没有初始 link。
-  final Future<Uri?> Function() readInitialLink;
-
-  /// 暖启的 uri 流（`AppLinks().uriLinkStream`）。
-  final Stream<Uri> linkStream;
-
-  final Widget child;
-
-  @override
-  ConsumerState<DeepLinkHost> createState() => _DeepLinkHostState();
-}
-
-class _DeepLinkHostState extends ConsumerState<DeepLinkHost> {
-  StreamSubscription<Uri>? _sub;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _attach());
-  }
-
-  /// 首帧后才接线。`context.mounted` 在这里恒为 true（回调排队在首帧后），
-  /// 但仍判一次：热重载/测试替换树时这一帧可能已被卸载。
-  Future<void> _attach() async {
-    if (!mounted) return;
-    final resolver = ref.read(deepLinkResolverProvider);
-    _sub = await watchDeepLinks(
-      context,
-      resolver,
-      readInitial: widget.readInitialLink,
-      stream: widget.linkStream,
-    );
-  }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }

@@ -120,6 +120,10 @@ class DetailView {
 
   /// 是否渲染进度条。等价于 `issuedAt != null && ttl != null`，但显式给出
   /// 是为了让页面不必做两次 null 判断。
+  ///
+  /// **`expired` 是例外**：`TicketExpired` 不带 ttl（本字段因此为 false），但
+  /// 02-ux §5 要求过期态仍显示 `00:00` + 进度条 0%——那一格由 `TicketCard` 用
+  /// 静态 meter 画，不看本字段。
   bool get showMeter => issuedAt != null && ttl != null;
 
   /// 主按钮是否禁用：取票中 / 启动中。**失败不禁用**——那时按钮正是
